@@ -2,6 +2,7 @@
 import { loadConfig, ConfigError } from './config.js';
 import { createLogger } from './core/log.js';
 import { createApp } from './core/app.js';
+import { openDatabases } from './core/db/index.js';
 
 let config;
 try {
@@ -15,7 +16,15 @@ try {
 }
 
 const log = createLogger({ dir: config.dirs.logs, keepDays: config.logKeepDays, level: config.isProd ? 'info' : 'debug' });
-const app = createApp({ config, log });
+let db;
+try {
+  db = await openDatabases(config, log);
+} catch (err) {
+  log.error('Не удалось открыть базу данных или применить миграции ядра', err);
+  await log.close();
+  process.exit(1);
+}
+const app = createApp({ config, log, db });
 
 let stopping = false;
 async function stop(reason, code, grace) {
@@ -47,6 +56,7 @@ try {
   log.info(`Сервер запущен: ${config.siteUrl} (порт ${addr.port}, ${config.nodeEnv})`);
 } catch (err) {
   log.error('Не удалось запустить сервер', err);
+  await db.close();
   await log.close();
   process.exit(1);
 }

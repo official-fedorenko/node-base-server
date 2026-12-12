@@ -15,7 +15,7 @@ const KEEP_ALIVE_MS = 65_000;
 
 const bodyType = (req) => String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
 
-export function createApp({ config, log }) {
+export function createApp({ config, log, db }) {
   const router = createRouter();
   const serveStatic = createStatic(config.dirs.public, { cache: config.isProd });
   const shutdownHooks = [];
@@ -31,6 +31,7 @@ export function createApp({ config, log }) {
     log,
     router,
     events,
+    db, // { sqlite, pg? } или undefined в тестах без БД
     readBody,
     parseBody,
     get shuttingDown() { return shuttingDown; },
@@ -158,7 +159,7 @@ export function createApp({ config, log }) {
    * 1) перестаём принимать соединения, 2) ждём активные запросы (не дольше grace),
    * 3) хуки shutdown в обратном порядке (модуль ws закрывает здесь свои сокеты после upgrade,
    *    которые http-сервер не считает за соединения), 4) закрываем оставшиеся соединения,
-   * 5) закрываем логи. Повторный вызов возвращает тот же промис.
+   * 5) закрываем базы и логи. Повторный вызов возвращает тот же промис.
    */
   app.close = ({ grace = GRACE_MS } = {}) => closePromise ??= (async () => {
     shuttingDown = true;
@@ -181,6 +182,7 @@ export function createApp({ config, log }) {
     server.closeIdleConnections();
     server.closeAllConnections();
     await serverClosed;
+    await db?.close(); // после хуков: они могут ещё пользоваться базой
     await log.close();
   })();
 
