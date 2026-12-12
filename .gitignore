@@ -1,0 +1,22 @@
+node_modules/
+.env
+.env.*
+!.env.example
+/data/
+/logs/
+*.log
+npm-debug.log*
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.idea/
+.vscode/
+.claude/settings.local.json
+.DS_Store
+Thumbs.db
+
+# Установленные внешние модули не коммитим (список и версии в modules.lock).
+# Собственный модуль проекта добавляется строкой !modules/<имя>/
+modules/*
+!modules/auth/
+!modules/admin/
