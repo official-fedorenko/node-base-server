@@ -3,6 +3,8 @@ import { loadConfig, ConfigError } from './config.js';
 import { createLogger } from './core/log.js';
 import { createApp } from './core/app.js';
 import { openDatabases } from './core/db/index.js';
+import { loadModules } from './core/modules.js';
+import { readFile } from 'node:fs/promises';
 
 let config;
 try {
@@ -25,6 +27,16 @@ try {
   process.exit(1);
 }
 const app = createApp({ config, log, db });
+
+try {
+  const { version } = JSON.parse(await readFile(new URL('./package.json', import.meta.url), 'utf8'));
+  await loadModules(app, { dir: config.dirs.modules, coreVersion: version });
+} catch (err) {
+  log.error('Не удалось загрузить модули', err);
+  await db.close();
+  await log.close();
+  process.exit(1);
+}
 
 let stopping = false;
 async function stop(reason, code, grace) {

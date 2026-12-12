@@ -151,12 +151,26 @@ export function createRouter() {
 
     /**
      * Временный список для модуля: маршруты попадают в роутер только после commit().
-     * Если commit() бросает (конфликт путей), в роутере не остаётся ничего из этого списка.
+     * Возвращает { router, commit, abandon }: модулю отдаётся только router (без commit),
+     * commit и abandon держит загрузчик. Если commit() бросает (конфликт путей), в роутере
+     * не остаётся ничего из этого списка. После commit или abandon router бросает ошибку:
+     * маршруты регистрируются только внутри register(), иначе они молча терялись бы.
      */
     scoped() {
       const pending = [];
-      const scope = {
+      let sealed = false;
+      const facade = {};
+      for (const m of METHODS) {
+        facade[m] = (path, handler, options) => {
+          if (sealed) throw new Error('Маршруты регистрируются только внутри register() модуля');
+          pending.push(build(m, path, handler, options));
+          return facade;
+        };
+      }
+      return {
+        router: Object.freeze(facade),
         commit() {
+          sealed = true;
           const snapshot = routes.slice();
           const savedOrder = order;
           try {
@@ -169,11 +183,12 @@ export function createRouter() {
           }
           pending.length = 0;
         },
+        /** Модуль не загрузился: список отбрасывается, поздние вызовы бросают ошибку. */
+        abandon() {
+          sealed = true;
+          pending.length = 0;
+        },
       };
-      for (const m of METHODS) {
-        scope[m] = (path, handler, options) => { pending.push(build(m, path, handler, options)); return scope; };
-      }
-      return scope;
     },
   };
 

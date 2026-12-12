@@ -32,6 +32,7 @@ export function createApp({ config, log, db }) {
     router,
     events,
     db, // { sqlite, pg? } или undefined в тестах без БД
+    modules: { loaded: [], skipped: [], manifests: new Map() }, // заполняет loadModules
     readBody,
     parseBody,
     get shuttingDown() { return shuttingDown; },

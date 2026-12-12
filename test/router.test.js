@@ -78,14 +78,14 @@ test('scoped: маршруты появляются только после comm
   const r = createRouter();
   r.get('/core', h);
   const s = r.scoped();
-  s.get('/m1', h).get('/m2', h);
+  s.router.get('/m1', h).get('/m2', h);
   assert.equal(r.match('GET', '/m1').found, false);
   s.commit();
   assert.equal(r.match('GET', '/m2').found, true);
 
   const bad = r.scoped();
-  bad.get('/m3', h);
-  bad.get('/core', h); // конфликт с ядром
+  bad.router.get('/m3', h);
+  bad.router.get('/core', h); // конфликт с ядром
   assert.throws(() => bad.commit(), /уже зарегистрирован/);
   assert.equal(r.match('GET', '/m3').found, false);
   assert.equal(r.match('GET', '/core').found, true);
@@ -121,10 +121,25 @@ test('опции: undefined не перебивает умолчания, public
 test('scoped: ошибка в опциях бросается сразу, commit повторно бросает ту же ошибку', () => {
   const r = createRouter();
   const s = r.scoped();
-  assert.throws(() => s.get('/x', h, { bad: 1 }), /неизвестная/);
+  assert.throws(() => s.router.get('/x', h, { bad: 1 }), /неизвестная/);
   r.get('/dup', h);
   const t = r.scoped();
-  t.get('/dup', h);
+  t.router.get('/dup', h);
   assert.throws(() => t.commit(), /уже зарегистрирован/);
   assert.throws(() => t.commit(), /уже зарегистрирован/);
+});
+
+test('scoped: router без commit, после commit и abandon маршруты не принимаются', () => {
+  const r = createRouter();
+  const s = r.scoped();
+  assert.equal(s.router.commit, undefined);
+  s.router.get('/a1', h);
+  s.commit();
+  assert.throws(() => s.router.get('/late', h), /только внутри register/);
+  assert.equal(r.match('GET', '/late').found, false);
+  const dead = r.scoped();
+  dead.router.get('/dead', h);
+  dead.abandon();
+  assert.throws(() => dead.router.get('/x', h), /только внутри register/);
+  assert.equal(r.match('GET', '/dead').found, false);
 });
