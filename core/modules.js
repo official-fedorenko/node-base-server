@@ -148,7 +148,7 @@ async function syncModulesTable(sqlite, manifests) {
 }
 
 /** Порядок загрузки: зависимости раньше зависимых, при равенстве по алфавиту. Возвращает { order, cyclic }. */
-function sortByDependencies(names, requiresOf) {
+export function sortByDependencies(names, requiresOf) {
   const pending = new Set(names);
   const order = [];
   while (pending.size) {

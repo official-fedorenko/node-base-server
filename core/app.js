@@ -11,6 +11,13 @@ import { createViews } from './views.js';
 import { loadI18n } from './i18n.js';
 import { resolveRequest, localizedPath } from './lang.js';
 import { buildHead, robotsTxt, collectEntries, buildSitemaps } from './seo.js';
+import { createPasswordHasher } from './password.js';
+import { createSessions } from './session.js';
+import { checkCsrf } from './csrf.js';
+import { createLoginLimiter } from './loginlimit.js';
+import { clientIp, isSecure } from './request.js';
+import { cookieValue, isApiPath } from './lang.js';
+import { setModuleEnabled } from './modules.js';
 
 const BODY_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const GRACE_MS = 10_000; // сколько ждём завершения активных запросов при остановке
@@ -23,7 +30,7 @@ const SITEMAP_FILE_RE = /^\/sitemap-([1-9]\d{0,5})\.xml$/;
 
 const bodyType = (req) => String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
 
-export function createApp({ config, log, db }) {
+export function createApp({ config, log, db, passwordOptions, loginLimitOptions }) {
   const router = createRouter();
   const serveStatic = createStatic(config.dirs.public, { cache: config.isProd });
   const shutdownHooks = [];
@@ -37,6 +44,9 @@ export function createApp({ config, log, db }) {
   const sitemapProviders = [];
   let sitemapCache = null; // { at, value }
   const views = createViews({ dirs: [config.dirs.views], cache: config.isProd });
+  const hasher = createPasswordHasher(passwordOptions);
+  const limiter = createLoginLimiter(loginLimitOptions);
+  const sessions = db ? createSessions({ db, config }) : null;
 
   const app = {
     config,
@@ -53,6 +63,44 @@ export function createApp({ config, log, db }) {
     onShutdown(fn) { shutdownHooks.push(fn); },
     addSitemapProvider(fn) { if (typeof fn !== 'function') throw new TypeError('addSitemapProvider: нужна функция'); sitemapProviders.push(fn); },
     t: (lang, key, params) => (i18n ? i18n.t(lang, key, params) : String(key)),
+    hashPassword: (p) => hasher.hash(p),
+    verifyPassword: (p, hash) => hasher.verify(p, hash),
+    needsRehash: (hash) => hasher.needsRehash(hash),
+    clientIp: (req) => clientIp(req, config),
+    getSession: (req) => (sessions ? sessions.getSession(req) : Promise.resolve(null)),
+    createSession: (req, res, userId) => sessions.createSession(req, res, userId),
+    destroySession: (req, res) => sessions.destroySession(req, res),
+    destroyUserSessions: (userId, exceptReq) => sessions.destroyUserSessions(userId, exceptReq),
+  };
+
+  /**
+   * Текущий пользователь запроса (через загрузчик auth) или null. Результат запоминается в req.
+   * Нет сессии, нет загрузчика, пользователь не найден или заблокирован: null.
+   */
+  app.getUser = (req) => {
+    if (req._user !== undefined) return Promise.resolve(req._user);
+    return (async () => {
+      if (!userLoader) return null;
+      const session = await app.getSession(req);
+      if (!session) return null;
+      const user = await userLoader(session.userId);
+      if (!user || user.blocked) return null;
+      req._user = user;
+      return user;
+    })();
+  };
+
+  /** Включает или выключает модуль (применяется после перезапуска); бросает Error с понятным текстом. */
+  app.setModuleEnabled = (name, enabled) => setModuleEnabled(db.sqlite, app.modules.manifests, name, enabled);
+
+  /** Запись в журнал действий. userId: кто действовал; req даёт адрес клиента. Сбой записи только логируется. */
+  app.audit = async ({ userId = null, action, target = null, details = null, req = null }) => {
+    try {
+      await db.sqlite.run('INSERT INTO audit_log (at, user_id, action, target, details, ip) VALUES (?, ?, ?, ?, ?, ?)',
+        [Date.now(), userId, String(action), target == null ? null : String(target), details == null ? null : JSON.stringify(details), req ? clientIp(req, config) : null]);
+    } catch (err) {
+      log.error('Не удалось записать журнал действий', err);
+    }
   };
 
   /** Загружает словари ядра и загруженных модулей и добавляет папки views модулей. Вызывается после loadModules. */
@@ -80,6 +128,8 @@ export function createApp({ config, log, db }) {
     const head = buildHead(config, { lang: req.lang, path, title: data.title, description: data.description, langs: opts.langs, localized });
     const html = await views.render(view, ctx, { t: (key, params) => app.t(req.lang, key, params), head });
     const body = Buffer.from(html, 'utf8');
+    // Язык страниц без префикса берётся из cookie: кэши должны это знать.
+    if (!localized) res.setHeader('Vary', 'Cookie');
     res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': body.length, 'Content-Language': req.lang });
     res.end(req.method === 'HEAD' ? undefined : body);
   };
@@ -169,6 +219,7 @@ export function createApp({ config, log, db }) {
       req.lang = r.lang;
       req.path = r.path;
       req.prefixed = r.prefixed === true;
+      // Переключатель языка: открытая страница с префиксом запоминает язык для страниц без префикса (вход, админка).
       const m = router.match(req.method, req.path);
       if (m.badRequest) throw new HttpError(400);
 
@@ -187,13 +238,34 @@ export function createApp({ config, log, db }) {
       const { route, params } = m;
       const o = route.options;
       req.params = params;
+      // Переключатель языка: найденная страница с префиксом запоминает язык для страниц без префикса (вход, админка).
+      if (req.prefixed && req.method === 'GET' && cookieValue(req.headers.cookie, 'lang') !== r.lang) {
+        res.appendHeader('Set-Cookie', `lang=${r.lang}; Path=/; Max-Age=31536000; SameSite=Lax${isSecure(req, config) ? '; Secure' : ''}`);
+      }
       req.route = route;
       if (o.noindex) res.setHeader('X-Robots-Tag', 'noindex');
+      if (o.private) { res.setHeader('Cache-Control', 'no-store'); res.setHeader('Vary', 'Cookie'); } // закрытое не оседает в кэшах и в «назад»
 
-      // Проверка входа пока заглушка: загрузчика пользователей нет, значит все закрытые маршруты отвечают 401.
-      // Настоящая проверка (сессия, роли, редирект на /login) подключается вместе с модулем auth.
-      // Порядок на будущее: вход, CSRF и loginLimit идут ДО чтения тела.
-      if (o.private) throw new HttpError(401);
+      // Порядок: CSRF, лимит входа (адрес), вход и роли, и только потом чтение тела.
+      if (BODY_METHODS.has(req.method)) {
+        const csrf = checkCsrf(req, config);
+        if (!csrf.ok) { log.warn(`CSRF: ${req.method} ${pathname} отклонён (${csrf.reason})`); throw new HttpError(403, 'Forbidden', { code: 'csrf' }); }
+      }
+      let guard = null;
+      if (o.loginLimit) {
+        guard = limiter.begin(app.clientIp(req));
+        req.loginSucceeded = () => guard.succeed(); // обработчик входа вызывает это после проверки пароля; без вызова попытка остаётся неудачей
+      }
+      if (o.private || o.roles) {
+        const user = await app.getUser(req);
+        if (!user) {
+          // Редирект на /login есть только если ядру известен загрузчик пользователей (модуль auth).
+          if (userLoader && req.method === 'GET' && !isApiPath(pathname)) { res.redirect(`/login?next=${encodeURIComponent(raw)}`, 302); return; }
+          throw new HttpError(401);
+        }
+        if (o.roles && !o.roles.includes(user.role)) throw new HttpError(403);
+        req.user = user;
+      }
 
       req.bodyLimit = o.bodyLimit ?? DEFAULT_BODY_LIMIT;
       if (BODY_METHODS.has(req.method)) {
@@ -203,6 +275,7 @@ export function createApp({ config, log, db }) {
           req.body = await parseBody(req, req.bodyLimit);
         }
       }
+      if (guard) await guard.login(req.body?.[typeof o.loginLimit === 'string' ? o.loginLimit : 'login']);
       await route.handler(req, res);
     } catch (err) {
       if (!(err instanceof HttpError) || err.status >= 500) log.error(`${req.method} ${pathname}: ${err?.message ?? err}`, err);

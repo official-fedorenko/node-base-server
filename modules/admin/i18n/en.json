@@ -1,0 +1,13 @@
+{
+  "admin.nav.users": "Users", "admin.nav.log": "Action log", "admin.nav.modules": "Modules", "admin.nav.logout": "Sign out",
+  "admin.users.title": "Users", "admin.log.title": "Action log", "admin.modules.title": "Modules",
+  "admin.log.empty": "No records yet.",
+  "admin.modules.restart": "Changes take effect after a restart.",
+  "admin.col.login": "Login", "admin.col.role": "Role", "admin.col.created": "Created", "admin.col.last_login": "Last sign-in",
+  "admin.col.time": "Time", "admin.col.action": "Action", "admin.col.target": "Target", "admin.col.module": "Module", "admin.col.version": "Version", "admin.col.state": "State",
+  "admin.action.block": "Block", "admin.action.unblock": "Unblock", "admin.action.make_admin": "Make admin", "admin.action.make_user": "Make user", "admin.action.delete": "Delete",
+  "admin.action.enable": "Enable", "admin.action.disable": "Disable",
+  "admin.state.loaded": "running", "admin.state.failed": "failed to start", "admin.state.off": "off",
+  "admin.msg.ok": "Done.", "admin.msg.self": "You cannot do this to your own account.", "admin.msg.last_admin": "This is the last active administrator.",
+  "admin.msg.not_found": "User not found.", "admin.msg.bad_role": "Unknown role.", "admin.msg.module_dep": "Cannot change this module: other modules depend on it or its dependencies are off.", "admin.msg.protected": "This module cannot be changed here."
+}

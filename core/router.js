@@ -19,7 +19,8 @@ export function normalizeOptions(method, path, options = {}) {
   o.lang ??= true;
   o.loginLimit ??= false;
   o.public ??= false;
-  for (const flag of ['private', 'noindex', 'public', 'lang', 'loginLimit']) {
+  if (typeof o.loginLimit === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,30}$/.test(o.loginLimit)) { /* имя поля тела с логином */ } else if (o.loginLimit !== undefined && typeof o.loginLimit !== 'boolean') fail(method, path, 'loginLimit: true, false или имя поля тела с логином');
+  for (const flag of ['private', 'noindex', 'public', 'lang']) {
     if (o[flag] !== undefined && typeof o[flag] !== 'boolean') fail(method, path, `${flag} должен быть true или false`);
   }
   if (o.roles !== undefined) {

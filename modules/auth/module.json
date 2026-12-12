@@ -1,0 +1,9 @@
+{
+  "name": "auth",
+  "version": "0.1.0",
+  "core": ">=0.1.0 <1.0.0",
+  "db": ["sqlite"],
+  "entry": "index.js",
+  "setup": "setup.js",
+  "commands": { "passwd": "cli/passwd.js" }
+}

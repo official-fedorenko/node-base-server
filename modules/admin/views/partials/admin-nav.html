@@ -1,0 +1,7 @@
+<nav>
+<a href="/admin">{{t 'admin.nav.users'}}</a>
+<a href="/admin/log">{{t 'admin.nav.log'}}</a>
+<a href="/admin/modules">{{t 'admin.nav.modules'}}</a>
+<form method="post" action="/logout" style="display:inline"><button type="submit">{{t 'admin.nav.logout'}}</button></form>
+</nav>
+{{#if message}}<p class="{{#if messageOk}}ok{{/if}}{{#if messageBad}}error{{/if}}" role="status">{{message}}</p>{{/if}}

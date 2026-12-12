@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{{head}}
+<link rel="stylesheet" href="/css/site.css">
+</head>
+<body>
+<header>
+{{#each langs}}<a href="{{url}}"{{#if current}} aria-current="true"{{/if}}>{{code}}</a> {{/each}}
+</header>
+<main>
+{{@content}}
+</main>
+</body>
+</html>

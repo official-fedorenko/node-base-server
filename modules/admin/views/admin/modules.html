@@ -1,0 +1,18 @@
+{{layout 'base'}}
+{{> admin-nav}}
+<h1>{{t 'admin.modules.title'}}</h1>
+<p>{{t 'admin.modules.restart'}}</p>
+<table>
+<tr><th>{{t 'admin.col.module'}}</th><th>{{t 'admin.col.version'}}</th><th>{{t 'admin.col.state'}}</th><th></th></tr>
+{{#each modules}}
+<tr>
+<td>{{name}}</td><td>{{version}}</td>
+<td>{{#if loaded}}{{t 'admin.state.loaded'}}{{else}}{{#if enabled}}{{t 'admin.state.failed'}}{{else}}{{t 'admin.state.off'}}{{/if}}{{/if}} {{problem}}</td>
+<td>{{#if canToggle}}
+<form method="post" action="/admin/modules/{{name}}/toggle" style="display:inline">
+{{#if enabled}}<input type="hidden" name="enabled" value="0"><button type="submit">{{t 'admin.action.disable'}}</button>{{else}}<input type="hidden" name="enabled" value="1"><button type="submit">{{t 'admin.action.enable'}}</button>{{/if}}
+</form>
+{{/if}}</td>
+</tr>
+{{/each}}
+</table>

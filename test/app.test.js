@@ -36,7 +36,7 @@ after(async () => {
 });
 
 const call = (path, { method = 'GET', body, headers = {} } = {}) => new Promise((resolve, reject) => {
-  const req = http.request({ port, host: '127.0.0.1', path, method, headers: { ...(body !== undefined ? { 'Content-Length': Buffer.byteLength(body) } : {}), ...headers } }, (res) => {
+  const req = http.request({ port, host: '127.0.0.1', path, method, headers: { 'Sec-Fetch-Site': 'same-origin', ...(body !== undefined ? { 'Content-Length': Buffer.byteLength(body) } : {}), ...headers } }, (res) => {
     let text = '';
     res.on('data', (c) => { text += c; });
     res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, text, json: text.startsWith('{') ? JSON.parse(text) : null }));

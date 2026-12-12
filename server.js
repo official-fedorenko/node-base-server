@@ -31,6 +31,8 @@ const app = createApp({ config, log, db });
 try {
   const { version } = JSON.parse(await readFile(new URL('./package.json', import.meta.url), 'utf8'));
   await loadModules(app, { dir: config.dirs.modules, coreVersion: version });
+  if (!config.sessionSecret) log.warn('SESSION_SECRET не задан: используется общеизвестный ключ, запустите node setup.js');
+  if (!app.userLoader) log.warn('Нет загрузчика пользователей (модуль auth не подключён): все закрытые маршруты отвечают 401');
   await app.initI18n(); // словари ядра и модулей; ошибка словаря проекта останавливает запуск
 } catch (err) {
   log.error('Не удалось загрузить модули', err);

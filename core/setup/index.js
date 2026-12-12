@@ -6,9 +6,10 @@ import { fileURLToPath } from 'node:url';
 import { loadConfig, ConfigError } from '../../config.js';
 import { openDatabases } from '../db/index.js';
 import { runWizard } from './wizard.js';
+import { runModuleSetups, runModuleCommand } from './modules.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const PLANNED = ['install', 'add', 'list', 'remove', 'update', 'backup', 'passwd'];
+const PLANNED = ['install', 'add', 'list', 'remove', 'update', 'backup'];
 
 const HELP = `Использование: node setup.js [команда] [флаги]
 
@@ -20,7 +21,9 @@ const HELP = `Использование: node setup.js [команда] [фла
   --yes, -y    без вопросов: взять значения из флагов, окружения и .env.example
   --help, -h   эта справка
 
-Команды (пока не реализованы): ${PLANNED.join(', ')}`;
+Команды модулей (если модуль установлен): passwd <логин> — сброс пароля (модуль auth).
+Для запуска без диалога пароль первого админа и нового пароля берётся из окружения: ADMIN_LOGIN, ADMIN_PASSWORD.
+Остальные команды (пока не реализованы): ${PLANNED.join(', ')}`;
 
 const OPTIONS = {
   port: { type: 'string' },
@@ -46,8 +49,9 @@ export async function main(argv, { root = ROOT, env = process.env, stdin = proce
   }
   const { values: flags, positionals } = parsed;
   if (flags.help) { out(HELP); return 0; }
-  if (positionals.length) {
-    out(PLANNED.includes(positionals[0]) ? `Команда «${positionals[0]}» пока не реализована.` : `Неизвестная команда «${positionals[0]}».`);
+  const command = positionals[0];
+  if (command && !/^[a-z][a-z0-9-]*$/.test(command)) {
+    out(`Неизвестная команда «${command.slice(0, 40)}».`);
     out('Справка: node setup.js --help');
     return 2;
   }
@@ -55,23 +59,48 @@ export async function main(argv, { root = ROOT, env = process.env, stdin = proce
   const interactive = !flags.yes && !!stdin.isTTY && !!stdout.isTTY;
   let rl;
   let ask;
+  let prompt = async () => null; // без диалога вопросов нет: значения берутся из окружения
   if (interactive) {
     rl = createInterface({ input: stdin, output: stdout });
     const closed = new Promise((_, reject) => rl.once('close', () => reject(new Error('Ввод прерван'))));
     closed.catch(() => {}); // отказ учитывается только внутри race
     ask = async (label, def) => (await Promise.race([rl.question(`${label} [${def}]: `), closed])).trim();
+    // Ввод пароля без эха: подсказку пишем сами, а то, что печатает readline, подавляем.
+    rl.mute = false;
+    const origWrite = rl._writeToOutput?.bind(rl);
+    if (origWrite) rl._writeToOutput = (str) => { if (!rl.mute) origWrite(str); };
+    prompt = async (label, { hidden = false, def } = {}) => {
+      const text = def === undefined ? `${label}: ` : `${label} [${def}]: `;
+      if (hidden) { stdout.write(text); rl.mute = true; }
+      try {
+        const raw = await Promise.race([rl.question(hidden ? '' : text), closed]);
+        const answer = hidden ? raw.replace(/[\r\n]+$/, '') : raw.trim(); // пароль не обрезаем: в форме входа он тоже не обрезается
+        return answer === '' && def !== undefined ? def : answer;
+      } finally { if (hidden) { rl.mute = false; stdout.write('\n'); } }
+    };
   }
 
+  let db;
   try {
+    if (command && !PLANNED.includes(command)) {
+      // Команда модуля (например passwd): нужна готовая .env и база.
+      const config = loadConfig({ root, env });
+      db = await openDatabases(config, { debug() {}, info() {}, warn: out, error: out });
+      const code = await runModuleCommand(command, { config, db, out, prompt, env, flags, args: positionals.slice(1) });
+      if (code === null) { out(`Неизвестная команда «${command}» (или нужный модуль не установлен).`); out('Справка: node setup.js --help'); return 2; }
+      return code;
+    }
+    if (command) { out(`Команда «${command}» пока не реализована.`); return 2; }
     const result = await runWizard({ root, flags, env, ask, out });
     out(result.created ? '.env создан.' : result.written.length ? '.env дополнен.' : '.env уже в порядке, не меняю.');
     if (result.secretGenerated) out('Секрет сессий (SESSION_SECRET) сгенерирован и записан в .env.');
 
     const config = loadConfig({ root, env });
     const log = { debug() {}, info: out, warn: out, error: out };
-    const db = await openDatabases(config, log);
-    await db.close();
+    db = await openDatabases(config, log);
     out('База данных готова.');
+    const failed = await runModuleSetups({ config, db, out, prompt, env, flags });
+    if (failed) { out(`Установка модулей завершилась с ошибками: ${failed}.`); return 1; }
     out();
     out('Готово. Запуск: npm start');
     return 0;
@@ -80,6 +109,7 @@ export async function main(argv, { root = ROOT, env = process.env, stdin = proce
     if (!(err instanceof ConfigError) && env.DEBUG) out(err.stack);
     return 1;
   } finally {
+    await db?.close();
     rl?.close();
   }
 }

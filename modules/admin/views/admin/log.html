@@ -1,0 +1,12 @@
+{{layout 'base'}}
+{{> admin-nav}}
+<h1>{{t 'admin.log.title'}}</h1>
+<table>
+<tr><th>{{t 'admin.col.time'}}</th><th>{{t 'admin.col.login'}}</th><th>{{t 'admin.col.action'}}</th><th>{{t 'admin.col.target'}}</th><th>IP</th></tr>
+{{#each entries}}
+<tr><td>{{at}}</td><td>{{login}}</td><td>{{action}}</td><td>{{target}}</td><td>{{ip}}</td></tr>
+{{else}}
+<tr><td colspan="5">{{t 'admin.log.empty'}}</td></tr>
+{{/each}}
+</table>
+<p>{{#if hasPrev}}<a href="?page={{prev}}">&larr;</a> {{/if}}{{page}}{{#if hasNext}} <a href="?page={{next}}">&rarr;</a>{{/if}}</p>

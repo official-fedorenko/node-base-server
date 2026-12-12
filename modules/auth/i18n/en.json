@@ -1,0 +1,18 @@
+{
+  "auth.login.title": "Sign in",
+  "auth.login.submit": "Sign in",
+  "auth.login.register": "Create an account",
+  "auth.register.title": "Create an account",
+  "auth.register.submit": "Register",
+  "auth.register.login": "I already have an account",
+  "auth.field.login": "Login",
+  "auth.field.password": "Password",
+  "auth.field.password2": "Repeat password",
+  "auth.error.credentials": "Wrong login or password.",
+  "auth.error.closed": "Registration is closed.",
+  "auth.error.login_format": "Login: 3 to 32 characters, Latin letters, digits, dot, dash or underscore.",
+  "auth.error.password_short": "Password must be at least 8 characters.",
+  "auth.error.password_long": "Password is too long.",
+  "auth.error.password_mismatch": "Passwords do not match.",
+  "auth.error.login_taken": "This login is already taken."
+}
