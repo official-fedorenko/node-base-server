@@ -26,11 +26,13 @@ setup.js         install wizard and commands (install, add, list, remove, update
 config.js        reading .env and settings
 .env.example     example settings (.env itself is in .gitignore)
 modules.lock     installed external modules (url, tag, SHA, version); committed
+langs.lock       installed language packs (shipped or url, tag, SHA); committed
 core/            router, static files, template engine, i18n, sessions, DB layer, module loader, events, logs
 modules/         pluggable modules
   auth/          registration, login, roles (in the template; module.json, migrations/, views/, i18n/)
   admin/         minimal admin panel (in the template; module.json, migrations/, views/, i18n/)
-i18n/            core dictionaries (<language>.json)
+i18n/            core dictionaries (<language>.json; English only: other languages are language packs)
+packs/           language packs shipped with the template (packs/<code>/pack.json, messages.json)
 views/           HTML templates (layouts, partials, pages)
 public/          static files (css, js, images)
 data/            SQLite, data/files/ (files module), data/backup/ (the whole directory is in .gitignore)
@@ -157,7 +159,7 @@ Each module (`ws`, `files`, `scheduler` and all future ones) lives in a separate
 
 If steps 4–7 fail, `add` rolls back what was done: deletes the moved folder and the `modules.lock` entry (tables already created by migrations remain and are listed in the error message).
 
-The other commands: `install` (on a clean clone first installs the root dependencies if `pg` is in `dependencies` of the root `package.json` (there is no `.env` on a clean clone), then all modules from `modules.lock`, and fills the `modules` table), `list`, `update` (with a compatibility check), `remove`, `backup`, `passwd`. By default `remove` leaves the module's tables and data (including `data/files/`) and deletes them only on a separate explicit confirmation. We do not install modules through the web admin (downloading and running third-party code from a browser is unsafe); the admin only enables/disables and shows status.
+The other commands: `install` (on a clean clone first installs the root dependencies if `pg` is in `dependencies` of the root `package.json` (there is no `.env` on a clean clone), then all modules from `modules.lock`, and fills the `modules` table), `list`, `update` (with a compatibility check), `remove`, `backup`, `lang` (language packs, see below), `passwd`; `install` also restores the language packs from `langs.lock`. By default `remove` leaves the module's tables and data (including `data/files/`) and deletes them only on a separate explicit confirmation. We do not install modules through the web admin (downloading and running third-party code from a browser is unsafe); the admin only enables/disables and shows status. The one exception is language packs, which are plain data (see "Language packs").
 
 ### The files module
 
@@ -211,6 +213,13 @@ Almost all projects are multilingual, so i18n lives in the core.
 - `sitemap.xml` is generated from routes with the `public` flag and providers from `addSitemapProvider`: alternative languages via `xhtml:link` inside the entry; if there are more than 50,000 URLs or the file is larger than 50 MB, an index `sitemap.xml` with a list of files is made.
 - There is no automatic redirect by browser language. The redirects of `/` and `/about` without a prefix are permanent (301) or short (302) and lead to one address; this does not bother robots.
 - For SEO each language has its own address; everything is translated, including `title` and `description`.
+
+### Language packs (core/langs.js)
+
+The template and its modules ship English only. Other interface languages are **language packs**: data, never code. A pack is `pack.json` (`code`, `title`, `version`, optional `core` range) and a flat `messages.json` for the core and all modules. Limits: 2 MB per file, 20,000 keys, 2,000 characters per value, no control characters, no markup (`<` followed by a letter, `/`, `!` or `?`), code of 2-3 Latin letters (`en` built in, `api` reserved). The validator rebuilds the pack from known fields; only these two files are ever read from a downloaded repository.
+- Active languages = `LANGS` from `.env` + the codes found in `data/langs/` (`config.js` reads them synchronously at start). Applied after a restart. `i18n.js` loads `data/langs/<code>/messages.json` after the module dictionaries; a broken pack is skipped with a log line.
+- Sources: `packs/<code>/` shipped with the template (`ru`, `lt`), or `https://github.com/<owner>/<repository>[@tag]` through the hardened git helper (same address rules as `add`). Installed atomically (a temporary folder, then rename; a failed install keeps the old pack). `langs.lock` is written on install and remove; `setup.js install` restores missing packs (GitHub ones at the locked commit).
+- Interfaces: `node setup.js lang list | install <code or address> | remove <code>`; the wizard installs shipped packs for the languages in `LANGS`; the admin page `/admin/languages` (install shipped / from GitHub, remove; one installation at a time; failures are shown once as a flash reason, the URL carries only a code) and the `POST /admin/lang` switcher (a `lang` cookie) for the admin pages.
 
 ## Authorization and admin (the `auth` and `admin` modules)
 

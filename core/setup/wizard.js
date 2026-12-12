@@ -10,7 +10,7 @@ import { setEnvValue } from './env.js';
 const QUESTIONS = [
   { key: 'PORT', flag: 'port', label: 'Port', fallback: '3000' },
   { key: 'SITE_URL', flag: 'site-url', label: 'Site URL (SITE_URL, needed for canonical, sitemap and CSRF)', fallback: (v) => `http://localhost:${v.PORT}` },
-  { key: 'LANGS', flag: 'langs', label: 'Languages, comma-separated (one language = no prefix in URLs)', fallback: 'en,lt,ru' },
+  { key: 'LANGS', flag: 'langs', label: 'Languages, comma-separated (one language = no prefix in URLs)', fallback: 'en' },
   { key: 'DEFAULT_LANG', flag: 'default-lang', label: 'Default language', fallback: (v) => v.LANGS.split(',')[0].trim() },
   { key: 'TRUST_PROXY', flag: 'trust-proxy', label: 'Number of trusted reverse proxies (0 = no proxy)', fallback: '0' },
   // Optional: an empty answer = no Postgres (SQLite is always there).

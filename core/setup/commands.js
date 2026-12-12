@@ -8,6 +8,7 @@ import { runMigrations } from '../db/migrate.js';
 import { readLock, writeLock, parseSource } from './lock.js';
 import { git as realGit, npm as realNpm } from './git.js';
 import { backupSqlite } from './backup.js';
+import { installBundled, installFromGithub, removePack, restoreFromLock, listInstalled, listBundled, LangPackError } from '../langs.js';
 
 const TEMPLATE_MODULES = new Set(['auth', 'admin']);
 const YES = new Set(['y', 'yes', 'д', 'да']);
@@ -206,7 +207,49 @@ export async function cmdInstall(ctx) {
     await ctx.db.sqlite.run('INSERT INTO modules (name, enabled, version, updated_at) VALUES (?, 1, ?, ?) ON CONFLICT(name) DO UPDATE SET version = excluded.version, updated_at = excluded.updated_at', [m.name, m.version, now]);
   }
   out(installedCount ? `Done: ${installedCount} module(s) installed.` : 'All modules from modules.lock are already in place.');
+  try {
+    const langs = await restoreFromLock(config, { coreVersion: ctx.coreVersion, deps: { git: depsOf(ctx).git } });
+    if (langs.length) out(`Language packs installed from langs.lock: ${langs.join(', ')}.`);
+  } catch (err) {
+    throw new CommandError(`Language packs (langs.lock): ${err.message}`);
+  }
   return 0;
+}
+
+// --- lang ------------------------------------------------------------------------------------
+const LANG_HELP = 'Usage: node setup.js lang list | install <code | https://github.com/owner/repository[@tag]> | remove <code>';
+
+/** Language packs: data-only dictionaries (see core/langs.js). They take effect after a restart. */
+export async function cmdLang(ctx, args) {
+  const { out, config } = ctx;
+  const [sub, arg] = args;
+  try {
+    if (sub === 'list') {
+      const installed = await listInstalled(config);
+      const have = new Set(installed.map((p) => p.code));
+      out('Active languages: ' + config.langs.join(', ') + ' (default: ' + config.defaultLang + ')');
+      for (const p of installed) out(`  ${p.code}  ${p.title}  ${p.version}  ${p.source.type === 'github' ? `${p.source.url}${p.source.tag ? `@${p.source.tag}` : ''}` : p.source.type}`);
+      const spare = (await listBundled(config)).filter((b) => !have.has(b.code));
+      if (spare.length) out('Shipped with the template, not installed: ' + spare.map((b) => `${b.code} (${b.title})`).join(', '));
+      return 0;
+    }
+    if (sub === 'install' && arg) {
+      const meta = /^[a-z]{2,3}$/.test(arg)
+        ? await installBundled(config, arg, { coreVersion: ctx.coreVersion })
+        : await installFromGithub(config, arg, { coreVersion: ctx.coreVersion, deps: { git: depsOf(ctx).git } });
+      out(`Language pack "${meta.code}" (${meta.title}) ${meta.version} installed. Restart the server to use it.`);
+      return 0;
+    }
+    if (sub === 'remove' && arg) {
+      await removePack(config, arg);
+      out(`Language pack "${arg}" removed. Restart the server to apply.`);
+      return 0;
+    }
+  } catch (err) {
+    if (err instanceof LangPackError || /Module address|Tag:/.test(err.message)) throw new CommandError(err.message);
+    throw err;
+  }
+  throw new CommandError(LANG_HELP);
 }
 
 // --- update ----------------------------------------------------------------------------------
@@ -337,4 +380,4 @@ async function exists(p) {
   try { await stat(p); return true; } catch (e) { if (e.code === 'ENOENT') return false; throw e; }
 }
 
-export const COMMANDS = { add: cmdAdd, install: cmdInstall, update: cmdUpdate, remove: cmdRemove, list: cmdList, backup: cmdBackup };
+export const COMMANDS = { add: cmdAdd, install: cmdInstall, update: cmdUpdate, remove: cmdRemove, list: cmdList, backup: cmdBackup, lang: cmdLang };

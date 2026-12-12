@@ -29,28 +29,29 @@ async function readDict(file, owner) {
 
 /**
  * Loads dictionaries. options: langs, defaultLang, dir (the project's i18n/), modules [{name, dir}] (module folders),
- * log (warn, error). Returns { t(lang, key, params) }.
+ * log (warn, error), packsDir (installed language packs: <packsDir>/<lang>/messages.json). Returns { t(lang, key, params) }.
  * The result of t() is plain text: escape it in HTML (the template's {{t}} does this itself); translations contain no markup.
  * Core and module dictionaries are merged; a key repeated in two sources is a load error.
  */
-export async function loadI18n({ langs, defaultLang, dir, modules = [], log }) {
+export async function loadI18n({ langs, defaultLang, dir, modules = [], log, packsDir }) {
   const dicts = new Map();
   for (const lang of langs) {
     if (!LANG_RE.test(lang)) throw new I18nError(`invalid language code "${lang}"`);
     const merged = Object.create(null);
     const sources = [{ file: join(dir, `${lang}.json`), owner: null }, ...modules.map((m) => ({ file: join(m.dir, 'i18n', `${lang}.json`), owner: m.name }))];
-    for (const { file, owner } of sources) {
+    if (packsDir) sources.push({ file: join(packsDir, lang, 'messages.json'), owner: null, pack: true });
+    for (const { file, owner, pack } of sources) {
       try {
         const dict = await readDict(file, owner);
         if (!dict) continue;
         for (const key of Object.keys(dict)) {
-          if (key in merged) throw new I18nError(`${file}: key "${key}" is already defined in another dictionary`);
+          if (key in merged && !pack) throw new I18nError(`${file}: key "${key}" is already defined in another dictionary`);
         }
         Object.assign(merged, dict);
       } catch (err) {
-        // A project dictionary error stops startup; a module dictionary is skipped (like any module failure).
-        if (!owner || !(err instanceof I18nError) || !log) throw err;
-        log.error(`i18n: dictionary of module ${owner} skipped: ${err.message}`);
+        // A project dictionary error stops startup; a module dictionary or a language pack is skipped (like any module failure).
+        if (!(owner || pack) || !(err instanceof I18nError) || !log) throw err;
+        log.error(`i18n: ${pack ? `language pack ${lang}` : `dictionary of module ${owner}`} skipped: ${err.message}`);
       }
     }
     dicts.set(lang, merged);
@@ -72,6 +73,7 @@ export async function loadI18n({ langs, defaultLang, dir, modules = [], log }) {
       text = dicts.get(defaultLang)?.[key];
       if (text !== undefined) warnOnce(`${lang}|${key}`, `i18n: no translation for "${key.slice(0, 80)}" in language ${lang}, using ${defaultLang}`);
     }
+    if (text === undefined && lang !== 'en' && defaultLang !== 'en') text = dicts.get('en')?.[key]; // English is built into every module
     if (text === undefined) {
       warnOnce(`*|${key}`, `i18n: no key "${key.slice(0, 80)}"`);
       return key;

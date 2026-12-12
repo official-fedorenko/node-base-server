@@ -1,8 +1,10 @@
 // The admin module: users (block, role, delete), action log, module status.
 // Available to the admin role only. All changes go through POST (the core checks CSRF) and are written to the log.
+import { registerLanguages } from './languages.js';
 
 const PAGE = 50;
-const MESSAGES = new Set(['ok', 'self', 'last_admin', 'not_found', 'bad_role', 'protected', 'module_dep']);
+const MESSAGES = new Set(['ok', 'self', 'last_admin', 'not_found', 'bad_role', 'protected', 'module_dep', 'lang_installed', 'lang_removed', 'lang_bad_source', 'lang_failed', 'lang_busy']);
+const OK_MESSAGES = new Set(['ok', 'lang_installed', 'lang_removed']);
 const NAME_RE = /^[a-z][a-z0-9-]*$/;
 const fmt = (ms) => (ms ? new Date(ms).toISOString().slice(0, 16).replace('T', ' ') : '');
 const pageNumber = (q) => { const n = Number(q); return Number.isSafeInteger(n) && n >= 1 && n <= 100000 ? n : 1; };
@@ -16,9 +18,13 @@ export default async function register(app) {
     return app.render(req, res, view, {
       title: app.t(req.lang, `admin.${view.split('/')[1]}.title`),
       message: code ? app.t(req.lang, `admin.msg.${code}`) : '',
-      messageOk: code === 'ok',
-      messageBad: code !== null && code !== 'ok',
+      messageOk: OK_MESSAGES.has(code),
+      messageBad: code !== null && !OK_MESSAGES.has(code),
       me: req.user,
+      // The language switcher of the admin pages (these pages have no language prefix: the choice is a cookie).
+      uiLangs: app.config.langs.map((c) => ({ code: c, current: c === req.lang })),
+      hasUiLangs: app.config.langs.length > 1,
+      here: req.path,
       ...data,
     });
   };
@@ -43,6 +49,8 @@ export default async function register(app) {
     await app.audit({ userId: req.user.id, action, target: String(id), details: details?.(req), req });
     return back(res, '/admin', 'ok');
   }
+
+  registerLanguages(app, { render, back, opts });
 
   router.get('/admin', async (req, res) => {
     const page = pageNumber(req.query.page);

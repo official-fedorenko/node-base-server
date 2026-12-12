@@ -107,7 +107,7 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
   app.initI18n = async () => {
     const modules = app.modules.loaded.map((name) => ({ name, dir: join(config.dirs.modules, name) }));
     views.dirs.push(...modules.map((m) => join(m.dir, 'views')));
-    i18n = await loadI18n({ langs: config.langs, defaultLang: config.defaultLang, dir: config.dirs.i18n, modules, log });
+    i18n = await loadI18n({ langs: config.langs, defaultLang: config.defaultLang, dir: config.dirs.i18n, modules, log, packsDir: config.dirs.langs });
   };
 
   /**

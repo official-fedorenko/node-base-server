@@ -38,7 +38,7 @@ const cap = { write: (s) => { out.push(String(s)); return true; } };
 
 before(async () => {
   root = mkdtempSync(join(tmpdir(), 'nbs-auth-'));
-  for (const d of ['views', 'public', 'i18n']) cpSync(join(REPO, d), join(root, d), { recursive: true });
+  for (const d of ['views', 'public', 'i18n', 'packs']) cpSync(join(REPO, d), join(root, d), { recursive: true });
   cpSync(join(REPO, 'modules', 'auth'), join(root, 'modules', 'auth'), { recursive: true });
   cpSync(join(REPO, 'package.json'), join(root, 'package.json'));
   const env = { PORT: '0', SITE_URL: 'http://localhost:1', LANGS: 'en,ru', DEFAULT_LANG: 'en', ADMIN_PASSWORD: 'admin-pass-1' };

@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { installedCodes, RESERVED_CODES } from './core/langs.js';
 
 export class ConfigError extends Error {
   constructor(problems) {
@@ -12,7 +13,7 @@ export class ConfigError extends Error {
 }
 
 // Codes that would collide with a reserved first path segment.
-const RESERVED_LANGS = new Set(['api']);
+const RESERVED_LANGS = RESERVED_CODES; // codes that would shadow served paths (api, css, js, ...)
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 
@@ -90,14 +91,17 @@ export function loadConfig({ root = ROOT, env = process.env, file = '.env', requ
     }
   }
 
-  const langs = str('LANGS', 'en').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
-  if (!langs.length || langs.some((l) => !/^[a-z]{2,3}$/.test(l)) || new Set(langs).size !== langs.length) {
+  const envLangs = str('LANGS', 'en').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+  if (!envLangs.length || envLangs.some((l) => !/^[a-z]{2,3}$/.test(l)) || new Set(envLangs).size !== envLangs.length) {
     problems.push('LANGS: a comma-separated list of unique language codes, for example lt,en,ru');
   }
-  const reserved = langs.filter((l) => RESERVED_LANGS.has(l));
+  const reserved = envLangs.filter((l) => RESERVED_LANGS.has(l));
   if (reserved.length) problems.push(`LANGS: codes ${reserved.join(', ')} are reserved for service paths`);
-  const defaultLang = str('DEFAULT_LANG', langs[0] ?? 'en').toLowerCase();
-  if (!langs.includes(defaultLang)) problems.push(`DEFAULT_LANG: "${defaultLang}" is not in LANGS`);
+  const defaultLang = str('DEFAULT_LANG', envLangs[0] ?? 'en').toLowerCase();
+  if (!envLangs.includes(defaultLang)) problems.push(`DEFAULT_LANG: "${defaultLang}" is not in LANGS`);
+
+  // Installed language packs (data/langs, see core/langs.js) are active in addition to LANGS.
+  const langs = [...envLangs, ...installedCodes(join(root, 'data', 'langs'), join(root, 'public')).filter((l) => !envLangs.includes(l))];
 
   const cookieRaw = str('COOKIE_SECURE', '');
   let cookieSecure = null; // null: determined from X-Forwarded-Proto when TRUST_PROXY is set
@@ -137,6 +141,8 @@ export function loadConfig({ root = ROOT, env = process.env, file = '.env', requ
       i18n: join(root, 'i18n'),
       modules: join(root, 'modules'),
       data: join(root, 'data'),
+      langs: join(root, 'data', 'langs'), // installed language packs
+      packs: join(root, 'packs'), // language packs shipped with the template
       logs: join(root, 'logs'),
     },
   };

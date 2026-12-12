@@ -10,6 +10,7 @@ import { existsSync } from 'node:fs';
 import { runWizard } from './wizard.js';
 import { runModuleSetups, runModuleCommand } from './modules.js';
 import { COMMANDS, CommandError } from './commands.js';
+import { installBundled, installedCodes, listBundled } from '../langs.js';
 import { readFile } from 'node:fs/promises';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -33,7 +34,8 @@ Module and backup commands:
   update [name]          update modules with a compatibility check
   remove <name> [--purge] remove a module (data is kept; --purge deletes it after a separate confirmation)
   list                   list modules and their state
-  backup                 copy SQLite to data/backup/ (the last BACKUP_KEEP are kept)`;
+  backup                 copy SQLite to data/backup/ (the last BACKUP_KEEP are kept)
+  lang list | install <code or GitHub address> | remove <code>   language packs (data only; active after a restart)`;
 
 const OPTIONS = {
   port: { type: 'string' },
@@ -126,6 +128,13 @@ export async function main(argv, { root = ROOT, env = process.env, stdin = proce
     }
     db = await openDatabases(config, log, { pgModule: deps?.pgModule });
     out('Database ready.');
+    // Languages from LANGS that need a dictionary and have a pack shipped with the template: install them.
+    const coreVersion = await readFile(join(root, 'package.json'), 'utf8').then((t) => JSON.parse(t).version, () => undefined);
+    const have = new Set(installedCodes(config.dirs.langs));
+    for (const pack of await listBundled(config)) {
+      if (!config.langs.includes(pack.code) || have.has(pack.code)) continue;
+      try { await installBundled(config, pack.code, { coreVersion }); out(`Language pack "${pack.code}" (${pack.title}) installed.`); } catch (err) { out(`Language pack "${pack.code}" was not installed: ${err.message}`); }
+    }
     const failed = await runModuleSetups({ config, db, out, prompt, env, flags });
     if (failed) { out(`Module setup finished with errors: ${failed}.`); return 1; }
     out();

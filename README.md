@@ -9,6 +9,7 @@ A stock Node server onto which different systems (modules) are layered. The core
 - Multilingual support (i18n): language in the URL, dictionaries, `hreflang`, `canonical`, `robots.txt`, `sitemap.xml`; private sections get `noindex`.
 - SQLite (built-in `node:sqlite`) is always enabled; Postgres is optional and runs in parallel (the `pg` package is installed only then).
 - The `auth` (registration, login, roles) and `admin` (users, action log, module status) modules are included.
+- Interface languages: English is built in; other languages are installed as language packs (data only) from the admin or with `node setup.js lang`, from the packs shipped in `packs/` (`ru`, `lt`) or from a GitHub repository.
 - Other modules (`files`, `ws` for WebSocket, `scheduler` and so on) live in separate repositories and are installed with `node setup.js add <github-url>`. Modules can bring their own npm packages.
 
 ## Requirements
@@ -61,6 +62,7 @@ node setup.js list
 node setup.js update [name]
 node setup.js remove <name> [--purge]
 node setup.js backup
+node setup.js lang list | install <code or GitHub address> | remove <code>   # language packs, see "Language packs"
 node setup.js passwd <login>   # a command of the auth module, delegated to it
 ```
 
@@ -107,7 +109,17 @@ Pages are rendered by `app.render(req, res, 'name', data)`; templates are in the
 
 The language is taken from the first part of the path (`/ru/about`). Rules: `/` redirects to `/<DEFAULT_LANG>`, a path without a prefix on a public page redirects to `/<DEFAULT_LANG>/…`, a trailing slash is removed by a redirect, an unknown prefix gives 404. Service paths (`/health`, `/robots.txt`, `/sitemap*.xml`, static files, `/api/*`) have no prefix. `robots.txt` and `sitemap.xml` are served by the core, the `public/robots.txt` file is ignored. A `POST` to a path that has only a route for another method gets 405, not 404.
 
-Dictionaries: `i18n/<language>.json` and `modules/<name>/i18n/<language>.json` (flat keys; a module's keys start with its name). No translation: `DEFAULT_LANG` is used, then the key itself (a warning is logged once).
+Dictionaries: `i18n/<language>.json` and `modules/<name>/i18n/<language>.json` (flat keys; a module's keys start with its name). The template and its modules ship **English only**; other languages come as language packs. No translation: `DEFAULT_LANG` is used, then the key itself (a warning is logged once).
+
+### Language packs
+
+A pack is data only: `pack.json` (`code`, `title`, `version`, optional `core` range) and `messages.json` (one flat `"key": "text"` dictionary for the core and all modules; module keys start with the module name). Nothing from a pack is executed. Limits: 2 MB per file, 20,000 keys, 2,000 characters per text, no control characters, no HTML (translations are plain text), the code is 2-3 Latin letters (`en` is built in, `api` is reserved).
+
+- **Active languages** = `LANGS` from `.env` plus every installed pack. `DEFAULT_LANG` must be in `LANGS`. Changes apply after a restart (like module changes).
+- **Where:** installed packs live in `data/langs/<code>/` (not committed); `packs/<code>/` holds the packs shipped with the template (`ru`, `lt`). `langs.lock` (committed) records what was installed and from where, so `node setup.js install` restores the languages on a clean clone (GitHub packs are fetched at the exact locked commit).
+- **From the admin:** `/admin/languages` (admin role): install a shipped pack, install from `https://github.com/<owner>/<repository>[@tag]` (a public repository with `pack.json` and `messages.json` in its root; without a tag the newest version tag, or the main branch if there are none), remove a pack. The admin pages have a language switcher (a cookie). This is the one thing the web admin downloads: packs are plain data and are validated before they are written; modules, which are code, are still installed only with the command line.
+- **From the command line:** `node setup.js lang list`, `lang install ru`, `lang install https://github.com/owner/repository@v1.0.0`, `lang remove ru`. The setup wizard installs a shipped pack for every language in `LANGS` that has one.
+- **Making a pack:** copy `packs/ru`, set `code`/`title`, translate the values of `messages.json` (keep the keys and the `{param}` placeholders), push to a GitHub repository. Keys missing from a pack fall back to English.
 
 ## Database
 

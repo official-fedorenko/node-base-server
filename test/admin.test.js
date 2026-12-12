@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtempSync, rmSync, cpSync, readFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, rmdirSync, cpSync, readFileSync, symlinkSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,13 +18,15 @@ const cap = { write: () => true };
 
 before(async () => {
   root = mkdtempSync(join(tmpdir(), 'nbs-admin-'));
-  for (const d of ['views', 'public', 'i18n']) cpSync(join(REPO, d), join(root, d), { recursive: true });
+  for (const d of ['views', 'public', 'i18n', 'packs']) cpSync(join(REPO, d), join(root, d), { recursive: true });
   for (const m of ['auth', 'admin']) cpSync(join(REPO, 'modules', m), join(root, 'modules', m), { recursive: true });
   cpSync(join(REPO, 'package.json'), join(root, 'package.json'));
+  // The admin module imports ../../core/langs.js: link the real core (a junction, removed with rmdirSync below).
+  symlinkSync(join(REPO, 'core'), join(root, 'core'), 'junction');
   const env = { PORT: '0', SITE_URL: 'http://localhost:1', LANGS: 'en,ru', DEFAULT_LANG: 'en', ADMIN_PASSWORD: 'admin-pass-1' };
   assert.equal(await main(['--yes'], { root, env, stdin: { isTTY: false }, stdout: cap }), 0);
   const config = loadConfig({ root, env: { ...env, TRUST_PROXY: '1' } });
-  const log = createLogger({ console: false });
+  const log = createLogger({ console: Boolean(process.env.TEST_LOG) });
   db = await openDatabases(config, log);
   app = createApp({ config, log, db, passwordOptions: { log2N: 10 }, loginLimitOptions: { ipMax: 1000, loginFree: 1000 } });
   await loadModules(app, { dir: config.dirs.modules, coreVersion: JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version });
@@ -37,6 +39,7 @@ before(async () => {
 
 after(async () => {
   await app.close({ grace: 100 });
+  rmdirSync(join(root, 'core')); // removes only the link, never the real core
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -149,4 +152,74 @@ test('the message is taken only from a whitelist of codes', async () => {
   const log = await call('/admin/log', { headers: { Cookie: alice } });
   assert.equal(log.status, 200);
   assert.match(JSON.stringify((await db.sqlite.get("SELECT details FROM audit_log WHERE action = 'admin.user.delete'")).details), /login/);
+});
+
+const freshAdmin = async () => {
+  await db.sqlite.run("INSERT OR IGNORE INTO users (login, password_hash, role, created_at) VALUES ('erin', ?, 'admin', ?)", [await app.hashPassword('long-enough-1'), Date.now()]);
+  await db.sqlite.run("UPDATE users SET blocked = 0, role = 'admin' WHERE login = 'erin'");
+  return login('erin');
+};
+const plainUser = async () => {
+  await db.sqlite.run("INSERT OR IGNORE INTO users (login, password_hash, role, created_at) VALUES ('dora', ?, 'user', ?)", [await app.hashPassword('long-enough-1'), Date.now()]);
+  return login('dora');
+};
+
+test('languages: the page, installing a shipped pack, removing it, bad sources, admin only', async () => {
+  const admin = await freshAdmin();
+  const user = await plainUser();
+  assert.equal((await call('/admin/languages', { headers: { Cookie: user } })).status, 403);
+  assert.equal((await post('/admin/languages/install', user, { source: 'bundled:lt' })).status, 403);
+
+  const page = await call('/admin/languages', { headers: { Cookie: admin } });
+  assert.equal(page.status, 200);
+  assert.match(page.text, /English/);
+  assert.match(page.text, /built in/);
+  assert.match(page.text, /Русский/, 'ru was installed by the setup wizard because LANGS lists it');
+  assert.match(page.text, /bundled:lt/, 'lt is offered');
+  assert.ok(!/bundled:ru/.test(page.text), 'ru is already installed');
+
+  const ok = await post('/admin/languages/install', admin, { source: 'bundled:lt' });
+  assert.equal(ok.status, 303);
+  assert.equal(ok.headers.location, '/admin/languages?msg=lang_installed');
+  assert.ok(existsSync(join(root, 'data', 'langs', 'lt', 'messages.json')));
+  const after = await call('/admin/languages?msg=lang_installed', { headers: { Cookie: admin } });
+  assert.match(after.text, /Language pack installed/);
+  assert.match(after.text, /Installed, active after a restart:/);
+  assert.match(after.text, /lt \(Lietuvių\)/);
+  assert.ok(!/bundled:lt/.test(after.text), 'no longer offered');
+
+  const remove = await post('/admin/languages/lt/remove', admin);
+  assert.equal(remove.headers.location, '/admin/languages?msg=lang_removed');
+  assert.ok(!existsSync(join(root, 'data', 'langs', 'lt')));
+  assert.equal((await post('/admin/languages/lt/remove', admin)).headers.location, '/admin/languages?msg=lang_failed');
+  const failed = await call('/admin/languages?msg=lang_failed', { headers: { Cookie: admin } });
+  assert.match(failed.text, /is not installed/, 'the reason is shown once');
+  assert.ok(!/is not installed/.test((await call('/admin/languages', { headers: { Cookie: admin } })).text), 'and then it is gone');
+
+  for (const source of ['', 'bundled:../x', 'bundled:zz', 'file:///etc/passwd', 'http://github.com/a/b', 'x'.repeat(300)]) {
+    const r = await post('/admin/languages/install', admin, { source });
+    assert.match(r.headers.location, /msg=lang_(bad_source|failed)$/, source);
+  }
+  const addr = await post('/admin/languages/install', admin, { source: 'https://github.com/only-owner' });
+  assert.equal(addr.headers.location, '/admin/languages?msg=lang_failed');
+  assert.match((await call('/admin/languages', { headers: { Cookie: admin } })).text, /Module address/);
+  assert.equal((await post('/admin/languages/..%2f..%2fx/remove', admin)).headers.location, '/admin/languages?msg=lang_bad_source');
+  const log = await db.sqlite.all("SELECT action, target FROM audit_log WHERE action LIKE 'admin.lang.%' ORDER BY id");
+  assert.deepEqual(log.map((l) => `${l.action}:${l.target}`), ['admin.lang.install:lt', 'admin.lang.remove:lt']);
+});
+
+test('the language switcher of the admin pages sets the cookie and goes back to a safe page', async () => {
+  const admin = await freshAdmin();
+  const r = await post('/admin/lang', admin, { lang: 'ru', next: '/admin/log' });
+  assert.equal(r.status, 303);
+  assert.equal(r.headers.location, '/admin/log');
+  assert.match(String(r.headers['set-cookie']), /lang=ru; Path=\/; Max-Age=\d+; SameSite=Lax/);
+  const ru = await call('/admin/log', { headers: { Cookie: `${admin}; lang=ru` } });
+  assert.match(ru.text, /Журнал действий/);
+  assert.match(ru.text, /name="lang" value="en"/);
+  const bad = await post('/admin/lang', admin, { lang: 'zz', next: 'https://evil.example/' });
+  assert.equal(bad.headers.location, '/admin');
+  assert.equal(bad.headers['set-cookie'], undefined, 'an unknown language sets nothing');
+  assert.equal((await post('/admin/lang', admin, { lang: 'ru', next: '/other' })).headers.location, '/admin');
+  assert.equal((await post('/admin/lang', await plainUser(), { lang: 'ru' })).status, 403);
 });

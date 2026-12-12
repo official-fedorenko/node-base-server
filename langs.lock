@@ -1,0 +1,10 @@
+{
+  "languages": {
+    "lt": {
+      "type": "bundled"
+    },
+    "ru": {
+      "type": "bundled"
+    }
+  }
+}

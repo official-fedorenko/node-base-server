@@ -1,0 +1,29 @@
+{{layout 'base'}}
+{{> admin-nav}}
+{{#if hasReason}}<p class="error" role="alert">{{reason}}</p>{{/if}}
+<h1>{{t 'admin.languages.title'}}</h1>
+<p>{{t 'admin.languages.intro'}} {{t 'admin.languages.restart'}}</p>
+{{#if hasPending}}<p>{{t 'admin.languages.pending'}} {{#each pending}}{{code}} ({{title}}) {{/each}}</p>{{/if}}
+<table>
+<tr><th>{{t 'admin.col.code'}}</th><th>{{t 'admin.col.title'}}</th><th>{{t 'admin.col.version'}}</th><th>{{t 'admin.col.source'}}</th><th>{{t 'admin.col.state'}}</th><th></th></tr>
+{{#each languages}}
+<tr>
+<td>{{code}}</td><td>{{title}}</td><td>{{version}}</td><td>{{source}}</td>
+<td>{{#if builtIn}}{{t 'admin.lang.builtin'}}{{/if}}{{#if noDictionary}}{{t 'admin.lang.nodict'}}{{/if}} {{#if isDefault}}{{t 'admin.lang.default'}}{{/if}}</td>
+<td>{{#if canRemove}}<form method="post" action="/admin/languages/{{code}}/remove" style="display:inline"><button type="submit">{{t 'admin.action.remove'}}</button></form>{{/if}}</td>
+</tr>
+{{/each}}
+</table>
+
+<h2>{{t 'admin.languages.bundled'}}</h2>
+{{#if hasBundled}}
+{{#each bundled}}
+<form method="post" action="/admin/languages/install" style="display:inline"><input type="hidden" name="source" value="bundled:{{code}}"><button type="submit">{{t 'admin.action.install'}} {{title}} ({{code}})</button></form>
+{{/each}}
+{{else}}<p>{{t 'admin.languages.none_bundled'}}</p>{{/if}}
+
+<h2>{{t 'admin.languages.github'}}</h2>
+<p>{{t 'admin.languages.github_hint'}}</p>
+<form method="post" action="/admin/languages/install">
+<p><input type="text" name="source" size="50" maxlength="200" required placeholder="https://github.com/owner/repository"> <button type="submit">{{t 'admin.action.install'}}</button></p>
+</form>

@@ -2,6 +2,10 @@
 <a href="/admin">{{t 'admin.nav.users'}}</a>
 <a href="/admin/log">{{t 'admin.nav.log'}}</a>
 <a href="/admin/modules">{{t 'admin.nav.modules'}}</a>
+<a href="/admin/languages">{{t 'admin.nav.languages'}}</a>
 <form method="post" action="/logout" style="display:inline"><button type="submit">{{t 'admin.nav.logout'}}</button></form>
+{{#if hasUiLangs}}
+<form method="post" action="/admin/lang" style="display:inline"><input type="hidden" name="next" value="{{here}}">{{#each uiLangs}}<button type="submit" name="lang" value="{{code}}"{{#if current}} aria-current="true" disabled="disabled"{{/if}}>{{code}}</button> {{/each}}</form>
+{{/if}}
 </nav>
 {{#if message}}<p class="{{#if messageOk}}ok{{/if}}{{#if messageBad}}error{{/if}}" role="status">{{message}}</p>{{/if}}

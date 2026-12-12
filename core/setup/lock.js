@@ -62,7 +62,7 @@ export function parseSource(text) {
   const m = typeof text === 'string' && text.length <= 200 ? SOURCE_RE.exec(text.trim()) : null;
   if (!m) throw new Error('Module address: only https://github.com/<owner>/<repository>[@tag] (other transports and private repositories are not supported)');
   const [, url, tag] = m;
-  if (/\/\.\.?$/.test(url) || /\/\.\.?(?:\.git)?$/.test(url)) throw new Error('Module address: invalid repository name');
+  if (/^https:\/\/github\.com\/\.\.?\//.test(url) || /\/\.\.?$/.test(url) || /\/\.\.?(?:\.git)?$/.test(url)) throw new Error('Module address: invalid repository name');
   if (tag !== undefined && !TAG_RE.test(tag)) throw new Error('Tag: Latin letters, digits, dot, hyphen, plus and underscore, at most 64 characters');
   return { url, tag: tag ?? null };
 }
