@@ -52,12 +52,12 @@ function readEnvFile(path) {
 }
 
 /**
- * Собирает настройки. Параметры (для тестов): root, env (вместо process.env), file (имя файла).
+ * Собирает настройки. Параметры (для тестов и setup.js): root, env (вместо process.env), file (имя файла; null: не читать).
  * Пустая строка в окружении считается «не задано».
  * requireSecret: в production пустой SESSION_SECRET — ошибка (setup.js передаёт false: секрета там ещё нет).
  */
 export function loadConfig({ root = ROOT, env = process.env, file = '.env', requireSecret = true } = {}) {
-  const merged = { ...readEnvFile(join(root, file)) };
+  const merged = { ...(file === null ? {} : readEnvFile(join(root, file))) }; // file: null, файл не читаем
   for (const [k, v] of Object.entries(env)) if (v !== undefined && v !== '') merged[k] = v;
 
   const problems = [];
