@@ -41,6 +41,7 @@ export function validateManifest(raw, folder) {
 
   if (typeof raw.name !== 'string' || !NAME_RE.test(raw.name)) problems.push('name: латиница в нижнем регистре и дефисы');
   else if (raw.name !== folder) problems.push(`name «${raw.name}» не совпадает с папкой «${folder}»`);
+  else if (/^(?:con|prn|aux|nul|com\d|lpt\d)$/.test(raw.name)) problems.push(`name «${raw.name}»: имя зарезервировано в Windows`);
 
   try { parseVersion(raw.version); } catch (e) { problems.push(`version: ${e.message}`); }
   try { validateRange(raw.core); } catch (e) { problems.push(`core: ${e.message}`); }

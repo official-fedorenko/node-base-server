@@ -145,7 +145,7 @@ test('main --yes: .env, база с миграциями ядра, секрет 
   p.done();
 });
 
-test('main: справка, неизвестный флаг, нереализованная и неизвестная команды, ошибка настроек', async () => {
+test('main: справка, неизвестный флаг, неизвестная команда, ошибка настроек', async () => {
   const run = async (argv, env = {}) => {
     const p = project();
     const o = capture();
@@ -156,9 +156,6 @@ test('main: справка, неизвестный флаг, нереализо�
   assert.deepEqual((await run(['--help']))[0], 0);
   assert.match((await run(['--help']))[1], /Использование/);
   assert.equal((await run(['--nope']))[0], 2);
-  const [c1, t1] = await run(['backup']);
-  assert.equal(c1, 2);
-  assert.match(t1, /пока не реализована/);
   assert.match((await run(['frobnicate']))[1], /Неизвестная команда/);
   const [c2, t2] = await run(['--yes', '--port=99999']);
   assert.equal(c2, 1);

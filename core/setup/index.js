@@ -7,9 +7,11 @@ import { loadConfig, ConfigError } from '../../config.js';
 import { openDatabases } from '../db/index.js';
 import { runWizard } from './wizard.js';
 import { runModuleSetups, runModuleCommand } from './modules.js';
+import { COMMANDS, CommandError } from './commands.js';
+import { readFile } from 'node:fs/promises';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const PLANNED = ['install', 'add', 'list', 'remove', 'update', 'backup'];
+const PLANNED = Object.keys(COMMANDS);
 
 const HELP = `Использование: node setup.js [команда] [флаги]
 
@@ -23,7 +25,13 @@ const HELP = `Использование: node setup.js [команда] [фла
 
 Команды модулей (если модуль установлен): passwd <логин> — сброс пароля (модуль auth).
 Для запуска без диалога пароль первого админа и нового пароля берётся из окружения: ADMIN_LOGIN, ADMIN_PASSWORD.
-Остальные команды (пока не реализованы): ${PLANNED.join(', ')}`;
+Команды модулей и резервных копий:
+  add <https://github.com/владелец/репозиторий[@тег]>   установить модуль (чужой код: нужно подтверждение или --yes)
+  install                установить модули из modules.lock (на чистом клоне)
+  update [имя]           обновить модули с проверкой совместимости
+  remove <имя> [--purge] удалить модуль (данные остаются; --purge удаляет их после отдельного подтверждения)
+  list                   список модулей и их состояние
+  backup                 копия SQLite в data/backup/ (хранятся последние BACKUP_KEEP)`;
 
 const OPTIONS = {
   port: { type: 'string' },
@@ -33,11 +41,12 @@ const OPTIONS = {
   'trust-proxy': { type: 'string' },
   'node-env': { type: 'string' },
   yes: { type: 'boolean', short: 'y' },
+  purge: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
 };
 
 /** Возвращает код выхода процесса. Параметры нужны тестам: root, env, stdin, stdout. */
-export async function main(argv, { root = ROOT, env = process.env, stdin = process.stdin, stdout = process.stdout } = {}) {
+export async function main(argv, { root = ROOT, env = process.env, stdin = process.stdin, stdout = process.stdout, deps } = {}) {
   const out = (line = '') => { stdout.write(line + '\n'); };
   let parsed;
   try {
@@ -90,7 +99,18 @@ export async function main(argv, { root = ROOT, env = process.env, stdin = proce
       if (code === null) { out(`Неизвестная команда «${command}» (или нужный модуль не установлен).`); out('Справка: node setup.js --help'); return 2; }
       return code;
     }
-    if (command) { out(`Команда «${command}» пока не реализована.`); return 2; }
+    if (command) {
+      const config = loadConfig({ root, env, requireSecret: false }); // на чистом клоне .env может не быть
+      db = await openDatabases(config, { debug() {}, info() {}, warn: out, error: out });
+      const { version: coreVersion } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+      try {
+        return await COMMANDS[command]({ config, db, out, prompt, flags, coreVersion, deps }, positionals.slice(1));
+      } catch (err) {
+        if (!(err instanceof CommandError)) throw err;
+        out(err.message);
+        return 1;
+      }
+    }
     const result = await runWizard({ root, flags, env, ask, out });
     out(result.created ? '.env создан.' : result.written.length ? '.env дополнен.' : '.env уже в порядке, не меняю.');
     if (result.secretGenerated) out('Секрет сессий (SESSION_SECRET) сгенерирован и записан в .env.');
