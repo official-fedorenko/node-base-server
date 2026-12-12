@@ -107,7 +107,7 @@ test('мастер: неверные значения без диалога да
 
 test('мастер с диалогом: ответы используются, пустой ответ берёт значение по умолчанию, неверное переспрашивается', async () => {
   const p = project();
-  const answers = { Порт: ['abc', '7000'], Адрес: [''], Языки: ['de,en'], 'Язык по умолчанию': [''], Число: ['1'] };
+  const answers = { Порт: ['abc', '7000'], Адрес: [''], Языки: ['de,en'], 'Язык по умолчанию': [''], Число: ['1'], Подключить: [''] };
   const asked = [];
   const ask = async (label, def) => {
     const key = Object.keys(answers).find((k) => label.startsWith(k));
@@ -117,6 +117,7 @@ test('мастер с диалогом: ответы используются, �
   await runWizard({ root: p.root, env: {}, ask });
   const v = parseEnv(readFileSync(p.envPath, 'utf8'));
   assert.deepEqual([v.PORT, v.SITE_URL, v.LANGS, v.DEFAULT_LANG, v.TRUST_PROXY], ['7000', 'http://localhost:7000', 'de,en', 'de', '1']);
+  assert.equal(v.PG_URL ?? '', '', 'пустой ответ про Postgres: без Postgres');
   assert.ok(asked.filter(([k]) => k === 'Порт').length >= 2); // после «abc» спросили снова
   p.done();
 });

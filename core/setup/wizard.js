@@ -13,6 +13,8 @@ const QUESTIONS = [
   { key: 'LANGS', flag: 'langs', label: 'Языки через запятую (один язык = без префикса в адресах)', fallback: 'lt,en,ru' },
   { key: 'DEFAULT_LANG', flag: 'default-lang', label: 'Язык по умолчанию', fallback: (v) => v.LANGS.split(',')[0].trim() },
   { key: 'TRUST_PROXY', flag: 'trust-proxy', label: 'Число доверенных обратных прокси (0 = без прокси)', fallback: '0' },
+  // Необязательный: пустой ответ = без Postgres (SQLite есть всегда).
+  { key: 'PG_URL', flag: 'pg-url', label: 'Подключить Postgres? Строка подключения (пустой ответ = нет)', optional: true },
 ];
 // Задаётся только явно (флаг или окружение), вопросом не спрашивается.
 const SILENT = [{ key: 'NODE_ENV', flag: 'node-env' }];
@@ -38,10 +40,15 @@ async function collect({ current, example, flags, env, ask, out, typedBefore = {
     const flagValue = nonEmpty(flags[q.flag]);
     const envValue = nonEmpty(env[q.key]);
     if (nonEmpty(current[q.key])) {
-      if (q.fallback || flagValue || envValue) out(`${q.key}: уже задан в .env, не меняю`);
+      if (q.fallback || q.optional || flagValue || envValue) out(`${q.key}: уже задан в .env, не меняю`);
       continue;
     }
-    if (flagValue !== undefined) { values[q.key] = flagValue; out(`${q.key}=${show(flagValue)} (из флага)`); continue; }
+    if (flagValue !== undefined) { values[q.key] = flagValue; out(q.optional ? `${q.key}: из флага` : `${q.key}=${show(flagValue)} (из флага)`); continue; }
+    if (q.optional) {
+      if (envValue !== undefined && !ask) { values[q.key] = envValue; out(`${q.key}: из переменной окружения`); } // строка с паролем в вывод не попадает
+      else if (ask) { const answer = await ask(q.label, ''); if (answer) { typed[q.key] = answer; values[q.key] = answer; } }
+      continue;
+    }
     if (!q.fallback) { // тихий ключ: только явное значение
       if (envValue !== undefined) { values[q.key] = envValue; out(`${q.key}=${show(envValue)} (из переменной окружения)`); }
       continue;

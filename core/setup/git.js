@@ -110,7 +110,12 @@ export function findNpmCli(env = process.env) {
 
 export const npm = {
   /** npm install в папке dir, без скриптов установки (чужой код при установке не выполняется). */
-  async install(dir) {
-    await run(process.execPath, [findNpmCli(), 'install', '--ignore-scripts', '--no-audit', '--no-fund', '--package-lock=false'], { cwd: dir, timeout: 300_000 });
+  async install(dir, { lock = false } = {}) {
+    await run(process.execPath, [findNpmCli(), 'install', '--ignore-scripts', '--no-audit', '--no-fund', ...(lock ? [] : ['--package-lock=false'])], { cwd: dir, timeout: 300_000 });
+  },
+  /** Добавляет пакет в зависимости корневого проекта (pg для Postgres). spec: «имя@major» из нашего списка. */
+  async add(dir, spec) {
+    if (!/^[a-z][a-z0-9-]*@\d+$/.test(spec)) throw new Error('npm add: недопустимый пакет');
+    await run(process.execPath, [findNpmCli(), 'install', '--save', '--ignore-scripts', '--no-audit', '--no-fund', spec], { cwd: dir, timeout: 300_000 });
   },
 };

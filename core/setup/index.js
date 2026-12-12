@@ -5,6 +5,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig, ConfigError } from '../../config.js';
 import { openDatabases } from '../db/index.js';
+import { npm as realNpm } from './git.js';
+import { existsSync } from 'node:fs';
 import { runWizard } from './wizard.js';
 import { runModuleSetups, runModuleCommand } from './modules.js';
 import { COMMANDS, CommandError } from './commands.js';
@@ -19,7 +21,7 @@ const HELP = `Использование: node setup.js [команда] [фла
 перезаписываются), генерирует секрет сессий и применяет миграции ядра. Повторный запуск безопасен.
 
 Флаги мастера (то же можно передать переменными окружения PORT, SITE_URL, LANGS и т.д.):
-  --port, --site-url, --langs, --default-lang, --trust-proxy, --node-env
+  --port, --site-url, --langs, --default-lang, --trust-proxy, --pg-url, --node-env
   --yes, -y    без вопросов: взять значения из флагов, окружения и .env.example
   --help, -h   эта справка
 
@@ -39,6 +41,7 @@ const OPTIONS = {
   langs: { type: 'string' },
   'default-lang': { type: 'string' },
   'trust-proxy': { type: 'string' },
+  'pg-url': { type: 'string' },
   'node-env': { type: 'string' },
   yes: { type: 'boolean', short: 'y' },
   purge: { type: 'boolean' },
@@ -94,14 +97,14 @@ export async function main(argv, { root = ROOT, env = process.env, stdin = proce
     if (command && !PLANNED.includes(command)) {
       // Команда модуля (например passwd): нужна готовая .env и база.
       const config = loadConfig({ root, env });
-      db = await openDatabases(config, { debug() {}, info() {}, warn: out, error: out });
+      db = await openDatabases(config, { debug() {}, info() {}, warn: out, error: out }, { pgModule: deps?.pgModule });
       const code = await runModuleCommand(command, { config, db, out, prompt, env, flags, args: positionals.slice(1) });
       if (code === null) { out(`Неизвестная команда «${command}» (или нужный модуль не установлен).`); out('Справка: node setup.js --help'); return 2; }
       return code;
     }
     if (command) {
       const config = loadConfig({ root, env, requireSecret: false }); // на чистом клоне .env может не быть
-      db = await openDatabases(config, { debug() {}, info() {}, warn: out, error: out });
+      db = await openDatabases(config, { debug() {}, info() {}, warn: out, error: out }, { pgModule: deps?.pgModule });
       const { version: coreVersion } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
       try {
         return await COMMANDS[command]({ config, db, out, prompt, flags, coreVersion, deps }, positionals.slice(1));
@@ -117,7 +120,11 @@ export async function main(argv, { root = ROOT, env = process.env, stdin = proce
 
     const config = loadConfig({ root, env });
     const log = { debug() {}, info: out, warn: out, error: out };
-    db = await openDatabases(config, log);
+    if (config.pgUrl && !existsSync(join(root, 'node_modules', 'pg'))) {
+      out('Postgres выбран: устанавливаю пакет pg...');
+      await (deps?.npm ?? realNpm).add(root, 'pg@8');
+    }
+    db = await openDatabases(config, log, { pgModule: deps?.pgModule });
     out('База данных готова.');
     const failed = await runModuleSetups({ config, db, out, prompt, env, flags });
     if (failed) { out(`Установка модулей завершилась с ошибками: ${failed}.`); return 1; }

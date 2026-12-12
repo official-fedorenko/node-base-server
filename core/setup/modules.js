@@ -17,6 +17,7 @@ async function enabledModules(config, db) {
 
 async function prepare({ manifest, dir }, db) {
   if (manifest.db.includes('sqlite')) await runMigrations(db.sqlite, { module: manifest.name, dir: join(dir, 'migrations', 'sqlite') });
+  if (manifest.db.includes('pg') && db.pg) await runMigrations(db.pg, { module: manifest.name, dir: join(dir, 'migrations', 'pg') });
 }
 
 const loadFn = async (dir, rel) => {

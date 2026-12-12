@@ -101,6 +101,7 @@ async function installNpm(ctx, dir, manifest, exact) {
 async function applyMigrations(ctx, dir, manifest) {
   const applied = [];
   if (manifest.db.includes('sqlite')) applied.push(...await runMigrations(ctx.db.sqlite, { module: manifest.name, dir: join(dir, 'migrations', 'sqlite') }));
+  if (manifest.db.includes('pg') && ctx.db.pg) applied.push(...await runMigrations(ctx.db.pg, { module: manifest.name, dir: join(dir, 'migrations', 'pg') }));
   return applied;
 }
 
@@ -163,6 +164,12 @@ export async function cmdInstall(ctx) {
   const names = Object.keys(lock.modules);
   const modulesDir = config.dirs.modules;
   await mkdir(modulesDir, { recursive: true });
+  // Корневые зависимости (pg), если Postgres выбран и пакет записан в package.json.
+  const rootPkg = JSON.parse(await readFile(join(config.root, 'package.json'), 'utf8'));
+  if (rootPkg.dependencies && Object.keys(rootPkg.dependencies).length && !(await exists(join(config.root, 'node_modules', 'pg')))) {
+    out('Устанавливаю корневые зависимости (pg)...');
+    await depsOf(ctx).npm.install(config.root, { lock: true });
+  }
   let installedCount = 0;
   const todo = [];
   for (const name of names) if (!(await exists(join(modulesDir, name)))) todo.push(name);

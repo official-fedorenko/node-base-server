@@ -111,6 +111,9 @@ export function loadConfig({ root = ROOT, env = process.env, file = '.env', requ
     problems.push('SESSION_SECRET: в production нужен непустой секрет (его создаёт node setup.js)');
   }
 
+  const pgUrl = str('PG_URL', '');
+  if (pgUrl && !/^postgres(?:ql)?:\/\/[^\s]+$/.test(pgUrl)) problems.push('PG_URL: адрес вида postgres://пользователь:пароль@хост:5432/база или пусто');
+
   const cfg = {
     root,
     nodeEnv,
@@ -125,7 +128,7 @@ export function loadConfig({ root = ROOT, env = process.env, file = '.env', requ
     sessionTtl: int('SESSION_TTL', 2592000, 60),
     cookieSecure,
     trustProxy: int('TRUST_PROXY', 0, 0, 10),
-    pgUrl: str('PG_URL', ''),
+    pgUrl,
     logKeepDays: int('LOG_KEEP_DAYS', 14, 1),
     backupKeep: int('BACKUP_KEEP', 7, 1),
     dirs: {

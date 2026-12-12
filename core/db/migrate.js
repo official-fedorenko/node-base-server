@@ -10,6 +10,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+const PG_LOCK_KEY = 7_312_845_001; // произвольное число-ключ блокировки миграций
 const FILE_RE = /^(\d{3,6})_[a-z0-9][a-z0-9_-]*\.sql$/i;
 const MODULE_RE = /^[a-z][a-z0-9-]*$/;
 
@@ -59,8 +60,13 @@ export async function listMigrations(dir) {
  */
 export async function runMigrations(db, { module, dir }) {
   if (!MODULE_RE.test(module)) throw new Error(`Плохое имя модуля для миграций: «${module}»`);
-  const ph = (n) => (db.dialect === 'pg' ? `$${n}` : '?');
-  await db.exec(CREATE_TABLE);
+  const pg = db.dialect === 'pg';
+  const ph = (n) => (pg ? `$${n}` : '?');
+  // Postgres: несколько процессов могут мигрировать одновременно, транзакционная консультативная блокировка их выстраивает.
+  // Долгая миграция (индекс, перенос данных) не должна упасть по общему statement_timeout пула.
+  const lock = async (tx) => { if (!pg) return; await tx.run(`SELECT pg_advisory_xact_lock(${PG_LOCK_KEY})`); await tx.exec('SET LOCAL statement_timeout = 0'); };
+  if (pg) await db.tx(async (tx) => { await lock(tx); await tx.exec(CREATE_TABLE); });
+  else await db.exec(CREATE_TABLE);
   const done = new Set((await db.all(`SELECT version FROM schema_migrations WHERE module = ${ph(1)}`, [module])).map((r) => Number(r.version)));
   const applied = [];
   for (const m of await listMigrations(dir)) {
@@ -68,6 +74,7 @@ export async function runMigrations(db, { module, dir }) {
     const sql = await readFile(join(dir, m.file), 'utf8');
     try {
       const ran = await db.tx(async (tx) => {
+        await lock(tx);
         // Другой процесс мог применить эту миграцию, пока мы читали список: перепроверяем под блокировкой записи.
         const exists = await tx.get(`SELECT 1 AS x FROM schema_migrations WHERE module = ${ph(1)} AND version = ${ph(2)}`, [module, m.version]);
         if (exists) return false;
