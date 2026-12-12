@@ -6,12 +6,20 @@ import { createRouter } from './router.js';
 import { createStatic } from './static.js';
 import { HttpError, sendError } from './errors.js';
 import { DEFAULT_BODY_LIMIT, parseBody, readBody, parseForm } from './body.js';
+import { join } from 'node:path';
+import { createViews } from './views.js';
+import { loadI18n } from './i18n.js';
+import { resolveRequest, localizedPath } from './lang.js';
+import { buildHead, robotsTxt, collectEntries, buildSitemaps } from './seo.js';
 
 const BODY_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const GRACE_MS = 10_000; // сколько ждём завершения активных запросов при остановке
 const HOOK_TIMEOUT_MS = 5_000; // сколько ждём один хук shutdown
 // За nginx/Caddy keep-alive Node должен жить дольше, чем у прокси (обычно 60 с), иначе случайные 502.
 const KEEP_ALIVE_MS = 65_000;
+
+const SITEMAP_TTL_MS = 60_000;
+const SITEMAP_FILE_RE = /^\/sitemap-([1-9]\d{0,5})\.xml$/;
 
 const bodyType = (req) => String(req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
 
@@ -25,6 +33,10 @@ export function createApp({ config, log, db }) {
   let active = 0; // запросы, которые сейчас обрабатываются
   let idleWaiters = [];
   let closePromise = null;
+  let i18n = null;
+  const sitemapProviders = [];
+  let sitemapCache = null; // { at, value }
+  const views = createViews({ dirs: [config.dirs.views], cache: config.isProd });
 
   const app = {
     config,
@@ -39,7 +51,66 @@ export function createApp({ config, log, db }) {
     setUserLoader(fn) { userLoader = fn; },
     get userLoader() { return userLoader; },
     onShutdown(fn) { shutdownHooks.push(fn); },
+    addSitemapProvider(fn) { if (typeof fn !== 'function') throw new TypeError('addSitemapProvider: нужна функция'); sitemapProviders.push(fn); },
+    t: (lang, key, params) => (i18n ? i18n.t(lang, key, params) : String(key)),
   };
+
+  /** Загружает словари ядра и загруженных модулей и добавляет папки views модулей. Вызывается после loadModules. */
+  app.initI18n = async () => {
+    const modules = app.modules.loaded.map((name) => ({ name, dir: join(config.dirs.modules, name) }));
+    views.dirs.push(...modules.map((m) => join(m.dir, 'views')));
+    i18n = await loadI18n({ langs: config.langs, defaultLang: config.defaultLang, dir: config.dirs.i18n, modules, log });
+  };
+
+  /**
+   * Отдаёт HTML-страницу: шаблон view с контекстом data (title и description идут в {{head}}).
+   * В контекст добавляются lang, siteUrl и langs (для переключателя: code, url, current).
+   */
+  app.render = async (req, res, view, data = {}, { status = 200 } = {}) => {
+    const opts = req.route?.options ?? {};
+    const localized = opts.lang !== false;
+    const path = req.path ?? '/';
+    const langs = (opts.langs ?? config.langs).filter((l) => config.langs.includes(l));
+    const ctx = {
+      ...data,
+      lang: req.lang,
+      siteUrl: config.siteUrl,
+      langs: config.multiLang && localized ? langs.map((code) => ({ code, url: localizedPath(config, code, path), current: code === req.lang })) : [],
+    };
+    const head = buildHead(config, { lang: req.lang, path, title: data.title, description: data.description, langs: opts.langs, localized });
+    const html = await views.render(view, ctx, { t: (key, params) => app.t(req.lang, key, params), head });
+    const body = Buffer.from(html, 'utf8');
+    res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': body.length, 'Content-Language': req.lang });
+    res.end(req.method === 'HEAD' ? undefined : body);
+  };
+
+  async function sitemaps() {
+    // Параллельные запросы делят один пересчёт; результат живёт SITEMAP_TTL_MS.
+    if (sitemapCache && Date.now() - sitemapCache.at < SITEMAP_TTL_MS) return sitemapCache.promise;
+    const promise = collectEntries(config, router.routes(), sitemapProviders, log).then((entries) => buildSitemaps(config, entries));
+    sitemapCache = { at: Date.now(), promise };
+    promise.catch(() => { if (sitemapCache?.promise === promise) sitemapCache = null; });
+    return promise;
+  }
+
+  /** robots.txt, sitemap.xml и sitemap-N.xml: служебные пути без языкового префикса. Возвращает true, если ответ отправлен. */
+  async function serveService(req, res, pathname) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return false;
+    let type;
+    let body;
+    if (pathname === '/robots.txt') { type = 'text/plain; charset=utf-8'; body = robotsTxt(config); } else if (pathname === '/sitemap.xml' || SITEMAP_FILE_RE.test(pathname)) {
+      const { files, index } = await sitemaps();
+      const n = pathname === '/sitemap.xml' ? 0 : Number(SITEMAP_FILE_RE.exec(pathname)[1]);
+      body = n === 0 ? (index ?? files[0]) : (index ? files[n - 1] : undefined);
+      if (body === undefined) return false; // нет такого файла: 404
+      type = 'application/xml; charset=utf-8';
+    } else return false;
+    const buf = Buffer.from(body, 'utf8');
+    res.writeHead(200, { 'Content-Type': type, 'Content-Length': buf.length, 'Cache-Control': 'public, max-age=300' });
+    res.end(req.method === 'HEAD' ? undefined : buf);
+    return true;
+  }
+
 
   // --- помощники ответа -----------------------------------------------------------------------
   function extend(res) {
@@ -90,13 +161,22 @@ export function createApp({ config, log, db }) {
       pathname = q < 0 ? raw : raw.slice(0, q);
       req.query = parseForm(q < 0 ? '' : raw.slice(q + 1));
 
-      const m = router.match(req.method, pathname);
+      if (await serveService(req, res, pathname)) return;
+      // Языковой префикс: дальше работаем с путём без него (req.path), pathname остаётся для лога.
+      const r = resolveRequest({ method: req.method, pathname, search: q < 0 ? '' : raw.slice(q), config, router, cookie: req.headers.cookie });
+      if (r.type === 'redirect') { res.redirect(r.location, r.status); return; }
+      if (r.type === 'notfound') throw new HttpError(404);
+      req.lang = r.lang;
+      req.path = r.path;
+      req.prefixed = r.prefixed === true;
+      const m = router.match(req.method, req.path);
       if (m.badRequest) throw new HttpError(400);
 
       if (!m.found) {
         // Статика только для GET и HEAD; несуществующее и 405 различаем по маршрутам пути.
         // Маршрут вида /:slug на верхнем уровне перехватил бы и статические файлы: так не делаем.
-        if (await serveStatic(req, res, pathname)) return;
+        // Статика только без языкового префикса: иначе у файла появились бы дубли адресов.
+        if (!req.prefixed && await serveStatic(req, res, req.path)) return;
         if (req.method === 'OPTIONS' && m.allow.length) {
           res.writeHead(204, { Allow: [...m.allow, 'OPTIONS'].join(', ') }); res.end(); return;
         }

@@ -31,6 +31,7 @@ const app = createApp({ config, log, db });
 try {
   const { version } = JSON.parse(await readFile(new URL('./package.json', import.meta.url), 'utf8'));
   await loadModules(app, { dir: config.dirs.modules, coreVersion: version });
+  await app.initI18n(); // словари ядра и модулей; ошибка словаря проекта останавливает запуск
 } catch (err) {
   log.error('Не удалось загрузить модули', err);
   await db.close();

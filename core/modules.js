@@ -121,7 +121,7 @@ export async function readManifests(modulesDir) {
       const file = join(dir, 'module.json');
       if ((await stat(file)).size > MAX_MANIFEST_BYTES) throw new ManifestError(['module.json слишком большой']);
       let raw;
-      try { raw = JSON.parse(await readFile(file, 'utf8')); } catch (e) {
+      try { raw = JSON.parse((await readFile(file, 'utf8')).replace(/^\uFEFF/, '')); } catch (e) {
         throw e instanceof ManifestError ? e : new ManifestError([e.code === 'ENOENT' ? 'нет файла module.json' : `некорректный JSON: ${e.message}`]);
       }
       manifests.set(name, { manifest: validateManifest(raw, name), dir });

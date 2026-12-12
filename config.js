@@ -131,6 +131,7 @@ export function loadConfig({ root = ROOT, env = process.env, file = '.env', requ
     dirs: {
       public: join(root, 'public'),
       views: join(root, 'views'),
+      i18n: join(root, 'i18n'),
       modules: join(root, 'modules'),
       data: join(root, 'data'),
       logs: join(root, 'logs'),
