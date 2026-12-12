@@ -1,4 +1,4 @@
-// Раздача файлов из public/ с защитой от выхода за пределы папки.
+// Serving files from public/ with protection against escaping the folder.
 import { createReadStream } from 'node:fs';
 import { pipeline } from 'node:stream';
 import { realpath, stat } from 'node:fs/promises';
@@ -28,17 +28,17 @@ const MIME = {
   '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
 
-// Зарезервированные имена устройств Windows: CON, CON.txt, com1.x и т.д.
+// Reserved Windows device names: CON, CON.txt, com1.x, etc.
 const RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)[ .]*(\..*)?$/i;
 
-// Ошибки файловой системы, которые для клиента равны «файла нет» (EBUSY: файл занят на Windows).
+// File system errors that mean "no such file" for the client (EBUSY: the file is busy on Windows).
 const NOT_FOUND = new Set(['ENOENT', 'ENOTDIR', 'EINVAL', 'ENAMETOOLONG', 'ELOOP', 'EACCES', 'EPERM', 'EBUSY']);
 
 /**
- * Превращает URL-путь в список безопасных сегментов или null, если путь подозрительный.
- * Запрещено: битое %-кодирование, нулевой байт и управляющие символы, «\», «:», пустые сегменты,
- * «.», «..», сегменты на точку (скрытые файлы, .env) и с точкой или пробелом в конце (Windows их отбрасывает),
- * имена устройств Windows.
+ * Turns a URL path into a list of safe segments, or null if the path is suspicious.
+ * Forbidden: broken %-encoding, a null byte and control characters, "\", ":", empty segments,
+ * ".", "..", segments starting with a dot (hidden files, .env) and ending with a dot or space (Windows drops them),
+ * Windows device names.
  */
 export function safeSegments(pathname) {
   let decoded;
@@ -48,15 +48,15 @@ export function safeSegments(pathname) {
   return segmentsAllowed(segments) ? segments : null;
 }
 
-// Те же правила для запрошенных сегментов и для реального пути после realpath
-// (иначе короткое имя 8.3, например ENV~1, обошло бы запрет на .env).
+// The same rules for the requested segments and for the real path after realpath
+// (otherwise a short 8.3 name, for example ENV~1, would bypass the ban on .env).
 export function segmentsAllowed(segments) {
   return segments.every((seg) => seg && !seg.startsWith('.') && !/[. ]$/.test(seg) && !RESERVED.test(seg));
 }
 
 /**
- * Возвращает обработчик (req, res, pathname) => Promise<boolean>: true, если ответ отправлен
- * (файл или 304), false, если это не статика (сервер ответит 404). Только GET и HEAD.
+ * Returns a handler (req, res, pathname) => Promise<boolean>: true if the response was sent
+ * (a file or 304), false if it is not a static file (the server will answer 404). GET and HEAD only.
  */
 export function createStatic(publicDir, { cache = false } = {}) {
   let rootReal;
@@ -68,7 +68,7 @@ export function createStatic(publicDir, { cache = false } = {}) {
     if (!segments) return false;
     try {
       rootReal ??= await realpath(publicDir);
-      // realpath раскрывает символьные ссылки: ссылка наружу не пройдёт проверку префикса.
+      // realpath resolves symbolic links: a link pointing outside will not pass the prefix check.
       const file = await realpath(join(rootReal, ...segments));
       if (!file.startsWith(rootReal + sep)) return false;
       if (!segmentsAllowed(file.slice(rootReal.length + 1).split(sep))) return false;
@@ -84,16 +84,16 @@ export function createStatic(publicDir, { cache = false } = {}) {
         'Cache-Control': cacheControl,
         'X-Content-Type-Options': 'nosniff',
       };
-      // Условные запросы упрощены: сравнивается один тег целиком, If-Modified-Since не учитывается.
+      // Conditional requests are simplified: a single tag is compared as a whole, If-Modified-Since is ignored.
       if (req.headers['if-none-match'] === etag) {
         res.writeHead(304, { ETag: etag, 'Cache-Control': cacheControl });
         res.end();
         return true;
       }
-      if (res.destroyed) return true; // клиент оборвал соединение, пока мы ждали диск
+      if (res.destroyed) return true; // the client dropped the connection while we waited for the disk
       res.writeHead(200, headers);
       if (req.method === 'HEAD') { res.end(); return true; }
-      // pipeline закрывает и поток файла, и ответ при ошибке или обрыве клиента.
+      // pipeline closes both the file stream and the response on an error or a client disconnect.
       await new Promise((resolve) => pipeline(createReadStream(file), res, () => resolve()));
       return true;
     } catch (err) {

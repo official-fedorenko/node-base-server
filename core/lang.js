@@ -1,12 +1,12 @@
-// Языковой префикс пути (таблица в CLAUDE.md, «Спецификации для старта»).
-// resolveRequest решает по методу и пути: пропустить (с языком и путём без префикса), перенаправить или ответить 404.
+// Language prefix of the path (table in CLAUDE.md, "Specifications for the start").
+// resolveRequest decides by method and path: pass through (with the language and the path without the prefix), redirect or answer 404.
 
 const GET_LIKE = new Set(['GET', 'HEAD']);
 
-/** Путь /api и /api/* не имеет языкового префикса. */
+/** The /api and /api/* paths have no language prefix. */
 export const isApiPath = (p) => p === '/api' || p.startsWith('/api/');
 
-/** Значение cookie по имени (без декодирования сложных случаев: нам нужен только код языка). */
+/** Cookie value by name (no decoding of complex cases: we only need the language code). */
 export function cookieValue(header, name) {
   if (typeof header !== 'string') return undefined;
   for (const part of header.split(';')) {
@@ -16,18 +16,18 @@ export function cookieValue(header, name) {
   return undefined;
 }
 
-/** Путь страницы с префиксом языка: ('ru', '/about') -> '/ru/about', ('ru', '/') -> '/ru'. */
+/** Page path with a language prefix: ('ru', '/about') -> '/ru/about', ('ru', '/') -> '/ru'. */
 export function localizedPath(config, lang, path) {
   if (!config.multiLang) return path;
   return path === '/' ? `/${lang}` : `/${lang}${path}`;
 }
 
-/** Путь после префикса годится для редиректа: не «//host» и без обратных слэшей (браузер считает их за «/»). */
+/** The path after the prefix is fit for a redirect: not "//host" and with no backslashes (the browser treats them as "/"). */
 const safeRedirectPath = (p) => !p.startsWith('//') && !p.includes('\\');
 
 /**
- * { method, pathname, search ('' или '?a=1'), config, router, cookie } ->
- *   { type: 'pass', lang, path }                 дальше обычная обработка по path (путь без префикса)
+ * { method, pathname, search ('' or '?a=1'), config, router, cookie } ->
+ *   { type: 'pass', lang, path }                 normal processing by path follows (the path without the prefix)
  *   { type: 'redirect', status, location }
  *   { type: 'notfound' }
  */
@@ -40,7 +40,7 @@ export function resolveRequest({ method, pathname, search = '', config, router, 
 
   const first = pathname.split('/')[1];
   if (langs.includes(first)) {
-    // Каноническая форма без завершающего слэша: /en/ -> /en, /en/about/ -> /en/about.
+    // Canonical form without a trailing slash: /en/ -> /en, /en/about/ -> /en/about.
     if (pathname.length > 1 && pathname.endsWith('/')) {
       const target = pathname.replace(/\/+$/, '');
       if (!safeRedirectPath(target)) return { type: 'notfound' };
@@ -52,10 +52,10 @@ export function resolveRequest({ method, pathname, search = '', config, router, 
     if (m.badRequest) return { type: 'pass', lang: first, path: rest, prefixed: true };
     const routes = m.found ? [m.route] : m.routes;
     if (routes.some((r) => r.options.lang === false)) {
-      // Маршрут без префикса (вход, админка): с префиксом его нет.
+      // A route without a prefix (login, admin): it does not exist with a prefix.
       return getLike ? { type: 'redirect', status: 301, location: rest + search } : { type: 'notfound' };
     }
-    // Языки маршрута, которых нет в LANGS, игнорируются (иначе страница не существовала бы ни на одном языке).
+    // Route languages that are not in LANGS are ignored (otherwise the page would exist in no language).
     if (m.found && m.route.options.langs && !m.route.options.langs.includes(first) && m.route.options.langs.some((l) => langs.includes(l))) return { type: 'notfound' };
     return { type: 'pass', lang: first, path: rest, prefixed: true };
   }
@@ -66,7 +66,7 @@ export function resolveRequest({ method, pathname, search = '', config, router, 
   if (m.badRequest || isApiPath(pathname)) return { type: 'pass', lang, path: pathname };
   const routes = m.found ? [m.route] : m.routes;
   if (!routes.length || routes.every((r) => r.options.lang === false)) return { type: 'pass', lang, path: pathname };
-  if (!m.found) return { type: 'pass', lang, path: pathname }; // путь есть, метода нет: 405 даст обработчик
+  if (!m.found) return { type: 'pass', lang, path: pathname }; // the path exists but the method does not: the handler gives 405
   if (!getLike) return { type: 'notfound' };
   const allowed = (m.route.options.langs ?? langs).filter((l) => langs.includes(l));
   if (!allowed.length) return { type: 'pass', lang, path: pathname };

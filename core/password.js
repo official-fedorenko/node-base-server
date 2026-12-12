@@ -1,13 +1,13 @@
-// Хэширование паролей: асинхронный scrypt. Формат строки: scrypt$log2N$r$p$соль_base64url$хэш_base64url.
-// Один хэш при N=2^17, r=8 занимает 128 МиБ, поэтому одновременно считается ограниченное число хэшей,
-// остальные ждут в очереди (длина очереди тоже ограничена).
+// Password hashing: asynchronous scrypt. String format: scrypt$log2N$r$p$salt_base64url$hash_base64url.
+// One hash at N=2^17, r=8 takes 128 MiB, so only a limited number of hashes are computed at once,
+// the rest wait in a queue (the queue length is limited too).
 import { scrypt, randomBytes, timingSafeEqual } from 'node:crypto';
 import { HttpError } from './errors.js';
 
 const SALT_LEN = 16;
 const KEY_LEN = 64;
-const MAX_PASSWORD_BYTES = 1024; // длиннее не принимаем: защита от дорогого разбора огромных тел
-const MAX_MEMORY = 256 * 1024 * 1024; // верхняя граница памяти одного хэша из строки в БД
+const MAX_PASSWORD_BYTES = 1024; // longer is not accepted: protection against expensive handling of huge bodies
+const MAX_MEMORY = 256 * 1024 * 1024; // upper memory bound for one hash taken from a DB string
 const MAX_LOG2N = 20;
 const MAX_R = 16;
 const MAX_P = 4;
@@ -22,8 +22,8 @@ function derive(password, salt, N, r, p, len) {
 }
 
 /**
- * Создаёт хэшер. Параметры: log2N (по умолчанию 17), r, p, concurrency (одновременных хэшей), maxQueue (длина очереди).
- * Возвращает { hash(password), verify(password, stored), needsRehash(stored) }.
+ * Creates a hasher. Parameters: log2N (default 17), r, p, concurrency (simultaneous hashes), maxQueue (queue length).
+ * Returns { hash(password), verify(password, stored), needsRehash(stored) }.
  */
 export function createPasswordHasher({ log2N = 17, r = 8, p = 1, concurrency = 2, maxQueue = 64 } = {}) {
   let running = 0;
@@ -32,7 +32,7 @@ export function createPasswordHasher({ log2N = 17, r = 8, p = 1, concurrency = 2
 
   function slot() {
     if (running < concurrency) { running++; return Promise.resolve(); }
-    if (waiting.length >= maxQueue) throw new HttpError(503, 'Сервер занят, повторите попытку позже', { headers: { 'Retry-After': '5' } });
+    if (waiting.length >= maxQueue) throw new HttpError(503, 'Server is busy, try again later', { headers: { 'Retry-After': '5' } });
     return new Promise((resolve) => waiting.push(resolve));
   }
   function release() {
@@ -45,8 +45,8 @@ export function createPasswordHasher({ log2N = 17, r = 8, p = 1, concurrency = 2
   }
 
   const check = (password) => {
-    if (typeof password !== 'string' || !password) throw new HttpError(400, 'Пароль не задан');
-    if (Buffer.byteLength(password) > MAX_PASSWORD_BYTES) throw new HttpError(400, `Пароль длиннее ${MAX_PASSWORD_BYTES} байт`);
+    if (typeof password !== 'string' || !password) throw new HttpError(400, 'Password is not set');
+    if (Buffer.byteLength(password) > MAX_PASSWORD_BYTES) throw new HttpError(400, `Password is longer than ${MAX_PASSWORD_BYTES} bytes`);
   };
 
   const api = {
@@ -57,13 +57,13 @@ export function createPasswordHasher({ log2N = 17, r = 8, p = 1, concurrency = 2
       return `scrypt$${log2N}$${r}$${p}$${b64(salt)}$${b64(key)}`;
     },
 
-    /** Проверка пароля: false при любом несоответствии и при испорченной строке, исключения только про занятость сервера. */
+    /** Password check: false on any mismatch or a corrupted string; exceptions only for a busy server. */
     async verify(password, stored) {
       if (typeof password !== 'string' || !password || Buffer.byteLength(password) > MAX_PASSWORD_BYTES) return false;
-      dummyParsed().catch(() => {}); // фиктивный хэш готовится заранее, чтобы первая проверка не выдавала себя временем
+      dummyParsed().catch(() => {}); // the dummy hash is prepared in advance so the first check does not give itself away by timing
       const parsed = parse(stored);
       if (!parsed) {
-        // Нет записи или она испорчена: считаем scrypt вхолостую, чтобы время ответа не выдавало, что пользователя нет.
+        // No record or it is corrupted: run scrypt idle so the response time does not reveal that the user is missing.
         const d = await dummyParsed();
         await limited(() => derive(password.normalize('NFKC'), d.salt, d.N, d.r, d.p, d.key.length));
         return false;
@@ -72,7 +72,7 @@ export function createPasswordHasher({ log2N = 17, r = 8, p = 1, concurrency = 2
       return key.length === parsed.key.length && timingSafeEqual(key, parsed.key);
     },
 
-    /** Пора ли пересчитать хэш с текущими параметрами (после смены настроек). */
+    /** Whether the hash should be recomputed with the current parameters (after a settings change). */
     needsRehash(stored) {
       const parsed = parse(stored);
       return !parsed || parsed.log2N !== log2N || parsed.r !== r || parsed.p !== p;
@@ -91,7 +91,7 @@ export function createPasswordHasher({ log2N = 17, r = 8, p = 1, concurrency = 2
     if (parts.length !== 6 || parts[0] !== 'scrypt') return null;
     const [l, rr, pp] = parts.slice(1, 4).map((x) => (/^\d{1,3}$/.test(x) ? Number(x) : NaN));
     if (!(l >= 10 && l <= MAX_LOG2N) || !(rr >= 1 && rr <= MAX_R) || !(pp >= 1 && pp <= MAX_P)) return null;
-    if (128 * 2 ** l * rr > MAX_MEMORY) return null; // подделанная запись не должна съесть память сервера
+    if (128 * 2 ** l * rr > MAX_MEMORY) return null; // a forged record must not eat the server memory
     const salt = unb64(parts[4]);
     const key = unb64(parts[5]);
     if (!salt || !key || salt.length < 8 || key.length < 16 || key.length > 128) return null;

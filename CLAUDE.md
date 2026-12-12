@@ -1,119 +1,119 @@
 ﻿# node-base-server
 
-Стоковый Node-сервер, на который накатываются разные системы. Шаблон, который копируется в новые проекты. Репозиторий на GitHub называется так же, как папка: `node-base-server` (создаём, когда будет первая рабочая версия).
+A stock Node server onto which different systems are layered. A template that is copied into new projects. The GitHub repository has the same name as the folder: `node-base-server` (we create it when the first working version exists).
 
-Рабочие правила владельца (не часть шаблона, в копиях проектов можно убрать): общение и документация на русском, ОС Windows 10, оболочка PowerShell. Разделы «Что делать в первую очередь» и «Спецификации для старта» относятся к разработке шаблона; в копиях проектов их тоже можно убрать. Мелкие детали (статика, парсер `.env`, имя cookie и т.п.) решаем при написании кода и тестов.
+Owner's working rules (not part of the template, may be removed in project copies): the project's code, comments, documentation and runtime messages are in English; the owner chats with Claude in Russian, so Claude must reply to the owner in Russian; OS Windows 10, shell PowerShell. The sections "What to do first" and "Specifications for start" relate to template development; they can also be removed in project copies. Small details (static files, the `.env` parser, the cookie name, etc.) are decided while writing code and tests.
 
-## Принципы
+## Principles
 
-- **У ядра нет внешних зависимостей:** только встроенные модули Node (в том числе `http`, `fs`, `path`, `url`, `crypto`, `node:sqlite`, `node:test`, `events`, `child_process`, `readline`, `os`, `stream`). Корневой `node_modules` и запись в корневом `package.json` появляются только ради `pg`, если выбран Postgres (это ожидаемо). Npm-пакеты модулей ставятся отдельно, в `modules/<имя>/node_modules` (общий `node_modules/` в `.gitignore` покрывает и их), и с корневыми не смешиваются.
-- **ESM** (`"type": "module"` в `package.json`). Чистый JavaScript, без TypeScript и фронтенд-фреймворков.
-- **Node 24 LTS** (минимум 24), в `package.json` `"engines": {"node": ">=24"}`. `node:sqlite` в 24 доступен без флага, но у него Stability 1 (active development): API может меняться и он печатает `ExperimentalWarning`. Поэтому доступ к нему только через адаптер БД.
-- **Входные файлы** (`start.js`, `setup.js`) не имеют статических импортов: проверяют `process.versions.node`, подменяют `process.emitWarning`, пропуская `ExperimentalWarning` (тип приходит строкой вторым аргументом, как `options.type` или как `warning.name`: проверять все три формы; слушатель `process.on('warning')` вывод не отключает), и только потом делают динамический `import()` основного кода: предупреждение выдаётся при загрузке `node:sqlite`, подмена должна быть раньше. Флаги Node в скриптах `package.json` для этого не используем: на старом Node неизвестный флаг роняет процесс до нашей проверки. `node --test` запускает каждый тест-файл в дочернем процессе, поэтому скрипт `test` это `node test/run.js` (запуск через `run()` из `node:test` с `execArgv: ['--disable-warning=ExperimentalWarning']`, потому что подмена `emitWarning` на дочерние процессы не действует; проверка версии к этому моменту уже пройдена). Исключение для `dev`: `node --watch start.js` (флаг стабилен в Node 24, проверка версии идёт в `start.js`).
-- **Версия ядра** хранится в `package.json`, стартовая 0.1.0. Пока она 0.x, модули указывают диапазон `>=0.1.0 <1.0.0`; с 1.0.0 переходим на `^1.0.0`. Встроенного semver в Node нет, поэтому в `core/` пишем собственный разбор подмножества: `^`, `>=`, `>`, `<=`, `<`, точная версия, пробел как «и»; без `||` и `~`. Он используется для `core` и `requires` в манифесте и для выбора последнего тега. Диапазоны из `npm` не разбираем: они передаются в npm как есть. Ядро в копиях проекта обновляется вручную (сравнение с шаблоном и перенос изменений), отдельной команды обновления ядра нет.
-- Минимализм: сверх списка ядра ниже ничего не добавляем. Всё необязательное делается модулем.
-- Тесты на встроенном `node:test`, без зависимостей (см. «Что делать в первую очередь»).
-- Имена папок проектов: латиница, нижний регистр, дефисы.
-- Запуск `npm` и `git` из кода: на Windows `npm` это `npm.cmd`, и `spawn` без оболочки на нём падает. Запускаем `npm` через `process.execPath` и путь к `npm-cli.js`: сначала `process.env.npm_execpath`, если задан, иначе по известным путям (Windows: `<папка node>\node_modules\npm\bin\npm-cli.js`; Linux и macOS: `../lib/node_modules/npm/bin/npm-cli.js` от папки с `node`). Если файл не найден, понятная ошибка. Аргументы валидируем.
+- **The core has no external dependencies:** only built-in Node modules (including `http`, `fs`, `path`, `url`, `crypto`, `node:sqlite`, `node:test`, `events`, `child_process`, `readline`, `os`, `stream`). A root `node_modules` and an entry in the root `package.json` appear only for `pg`, if Postgres is chosen (this is expected). A module's npm packages are installed separately, in `modules/<name>/node_modules` (the general `node_modules/` entry in `.gitignore` covers those too), and are not mixed with the root ones.
+- **ESM** (`"type": "module"` in `package.json`). Plain JavaScript, no TypeScript and no frontend frameworks.
+- **Node 24 LTS** (minimum 24), `"engines": {"node": ">=24"}` in `package.json`. `node:sqlite` is available in 24 without a flag, but it has Stability 1 (active development): the API may change and it prints an `ExperimentalWarning`. Therefore it is accessed only through the DB adapter.
+- **Entry files** (`start.js`, `setup.js`) have no static imports: they check `process.versions.node`, replace `process.emitWarning` so that it skips `ExperimentalWarning` (the type arrives as a string in the second argument, as `options.type`, or as `warning.name`: check all three forms; a `process.on('warning')` listener does not turn the output off), and only then do a dynamic `import()` of the main code: the warning is emitted when `node:sqlite` is loaded, so the replacement must come earlier. We do not use Node flags in `package.json` scripts for this: on an old Node an unknown flag kills the process before our check. `node --test` runs each test file in a child process, so the `test` script is `node test/run.js` (it runs via `run()` from `node:test` with `execArgv: ['--disable-warning=ExperimentalWarning']`, because the `emitWarning` replacement does not apply to child processes; the version check has already passed by that point). The exception is `dev`: `node --watch start.js` (the flag is stable in Node 24, the version check happens in `start.js`).
+- **Core version** is stored in `package.json`, starting at 0.1.0. While it is 0.x, modules specify the range `>=0.1.0 <1.0.0`; from 1.0.0 we switch to `^1.0.0`. Node has no built-in semver, so in `core/` we write our own parser for a subset: `^`, `>=`, `>`, `<=`, `<`, an exact version, a space as "and"; no `||` and no `~`. It is used for `core` and `requires` in the manifest and for choosing the latest tag. We do not parse `npm` ranges: they are passed to npm as is. In project copies the core is updated manually (compare with the template and carry over changes); there is no separate core update command.
+- Minimalism: beyond the core list below we add nothing. Everything optional is done as a module.
+- Tests use the built-in `node:test`, with no dependencies (see "What to do first").
+- Project folder names: Latin letters, lowercase, hyphens.
+- Running `npm` and `git` from code: on Windows `npm` is `npm.cmd`, and `spawn` without a shell fails on it. We run `npm` via `process.execPath` and the path to `npm-cli.js`: first `process.env.npm_execpath` if set, otherwise by known paths (Windows: `<node folder>\node_modules\npm\bin\npm-cli.js`; Linux and macOS: `../lib/node_modules/npm/bin/npm-cli.js` relative to the folder with `node`). If the file is not found, a clear error. Arguments are validated.
 
-## Структура шаблона (целевая)
+## Template structure (target)
 
 ```
-package.json     "type": "module", "engines", версия ядра, scripts (start, dev, test)
-start.js         входной файл: проверка версии Node, затем import('./server.js')
-server.js        http-сервер, сборка ядра
-setup.js         мастер установки и команды (install, add, list, remove, update, backup); команды модулей (например passwd от auth) делегирует им через `commands`
-config.js        чтение .env и настроек
-.env.example     пример настроек (сам .env в .gitignore)
-modules.lock     установленные внешние модули (url, тег, SHA, версия); коммитится
-core/            роутер, статика, шаблонизатор, i18n, сессии, слой БД, загрузчик модулей, события, логи
-modules/         подключаемые модули
-  auth/          регистрация, вход, роли (в шаблоне; module.json, migrations/, views/, i18n/)
-  admin/         минимальная админка (в шаблоне; module.json, migrations/, views/, i18n/)
-i18n/            словари ядра (<язык>.json)
-views/           HTML-шаблоны (layouts, partials, страницы)
-public/          статика (css, js, картинки)
-data/            SQLite, data/files/ (модуль files), data/backup/ (весь каталог в .gitignore)
-logs/            логи (в .gitignore)
-test/            тесты и test/run.js (запуск)
+package.json     "type": "module", "engines", core version, scripts (start, dev, test)
+start.js         entry file: Node version check, then import('./server.js')
+server.js        http server, core assembly
+setup.js         install wizard and commands (install, add, list, remove, update, backup); module commands (e.g. passwd from auth) are delegated to them via `commands`
+config.js        reading .env and settings
+.env.example     example settings (.env itself is in .gitignore)
+modules.lock     installed external modules (url, tag, SHA, version); committed
+core/            router, static files, template engine, i18n, sessions, DB layer, module loader, events, logs
+modules/         pluggable modules
+  auth/          registration, login, roles (in the template; module.json, migrations/, views/, i18n/)
+  admin/         minimal admin panel (in the template; module.json, migrations/, views/, i18n/)
+i18n/            core dictionaries (<language>.json)
+views/           HTML templates (layouts, partials, pages)
+public/          static files (css, js, images)
+data/            SQLite, data/files/ (files module), data/backup/ (the whole directory is in .gitignore)
+logs/            logs (in .gitignore)
+test/            tests and test/run.js (runner)
 CLAUDE.md, README.md, .gitignore
 ```
 
-Модули `ws`, `files`, `scheduler` и все будущие в шаблон не входят: они лежат в отдельных репозиториях и ставятся командой в `modules/`. Чтобы чужой код не попал в репозиторий проекта, `.gitignore` исключает `modules/*`, кроме `auth` и `admin`. Собственный модуль проекта (не из внешнего репозитория) добавляется в `.gitignore` как `!modules/<имя>/`. Каталоги `data/` и `logs/` на чистом клоне отсутствуют: сервер и `setup.js` создают их сами (`data/`, `data/files/`, `data/backup/`, `logs/`).
+The modules `ws`, `files`, `scheduler` and all future ones are not part of the template: they live in separate repositories and are installed into `modules/` with a command. So that third-party code does not end up in the project repository, `.gitignore` excludes `modules/*` except `auth` and `admin`. A project's own module (not from an external repository) is added to `.gitignore` as `!modules/<name>/`. The `data/` and `logs/` directories are absent on a clean clone: the server and `setup.js` create them themselves (`data/`, `data/files/`, `data/backup/`, `logs/`).
 
-## Состав ядра
+## Core contents
 
-1. HTTP-сервер и роутер: метод и путь, параметры (`/users/:id`), разбор JSON и форм, ответы JSON. Таймауты (`headersTimeout`, `requestTimeout`), обработка `uncaughtException` и `unhandledRejection`.
-2. Статика из `public/` с защитой от выхода за пределы папки (включая `..\`, `%2e%2e`, нулевой байт, зарезервированные имена Windows) и правильными типами.
-3. Конфиг: `.env` и значения по умолчанию.
-4. Слой БД (SQLite всегда, Postgres опционально) и миграции. Интерфейс асинхронный.
-5. Загрузчик модулей: манифесты, зависимости, порядок, регистрация роутов.
-6. Сессии и cookie: таблицу `sessions` создаёт миграция ядра.
-7. Middleware: проверка входа, права по ролям, лимит размера тела запроса (глобальный небольшой, увеличивается в опциях маршрута).
-8. Единый формат ошибок, логи в консоль и файл (простая ротация: по дням, удаление старше N дней).
-9. Безопасность по минимуму: заголовки, CSRF, лимит попыток входа, scrypt-хэширование (см. «Безопасность»).
-10. События между модулями (встроенный `EventEmitter`).
+1. HTTP server and router: method and path, parameters (`/users/:id`), JSON and form parsing, JSON responses. Timeouts (`headersTimeout`, `requestTimeout`), handling of `uncaughtException` and `unhandledRejection`.
+2. Static files from `public/` with protection against escaping the folder (including `..\`, `%2e%2e`, the null byte, reserved Windows names) and correct types.
+3. Config: `.env` and default values.
+4. DB layer (SQLite always, Postgres optional) and migrations. The interface is asynchronous.
+5. Module loader: manifests, dependencies, order, route registration.
+6. Sessions and cookies: the `sessions` table is created by a core migration.
+7. Middleware: login check, role-based permissions, request body size limit (a small global one, raised in route options).
+8. A single error format, logs to console and file (simple rotation: by day, deletion of files older than N days).
+9. Minimal security: headers, CSRF, login attempt limit, scrypt hashing (see "Security").
+10. Events between modules (built-in `EventEmitter`).
 11. `/health`.
-12. Корректное завершение: закрыть соединения, базу и вызвать хуки `shutdown` модулей.
-13. Серверный шаблонизатор.
-14. Многоязычность i18n: префикс языка, `hreflang`, `canonical`, `sitemap.xml` и `robots.txt`.
+12. Graceful shutdown: close connections and the database and call the modules' `shutdown` hooks.
+13. Server-side template engine.
+14. i18n multilingual support: language prefix, `hreflang`, `canonical`, `sitemap.xml` and `robots.txt`.
 
-`auth` и `admin` входят в шаблон как модули, но ядро от них не зависит. Ядро ничего не знает о таблице `users`: модуль `auth` при старте регистрирует `app.setUserLoader(async userId => ({id, role, blocked, ...}))`, и ядро использует его, чтобы по сессии получить пользователя, роль и признак блокировки. У `sessions.user_id` нет внешнего ключа на `users`. Таблицы `modules` (имя, включён, версия), «журнал действий» и «настройки системы» создаёт миграция ядра. Если `auth` не установлен или выключен, у ядра нет загрузчика пользователей: все `private` и `roles` маршруты всегда отвечают 401 (редиректа на `/login` нет, его просто не существует), и при старте в лог пишется предупреждение. Загрузчик модулей при старте сам добавляет в таблицу `modules` каждый найденный в `modules/` модуль, которого там ещё нет (по умолчанию включён): так в ней оказываются `auth`, `admin` и собственные модули проекта. У `admin` в манифесте `requires: {"auth": ...}`, поэтому `auth` выключить нельзя, пока включён `admin`. Планировщик задач в ядро не входит, это модуль `scheduler`.
+`auth` and `admin` are part of the template as modules, but the core does not depend on them. The core knows nothing about the `users` table: at startup the `auth` module registers `app.setUserLoader(async userId => ({id, role, blocked, ...}))`, and the core uses it to get the user, role and blocked flag from the session. `sessions.user_id` has no foreign key to `users`. The `modules` (name, enabled, version), "action log" and "system settings" tables are created by a core migration. If `auth` is not installed or is disabled, the core has no user loader: all `private` and `roles` routes always respond 401 (there is no redirect to `/login`, it simply does not exist), and a warning is written to the log at startup. At startup the module loader itself adds to the `modules` table every module found in `modules/` that is not there yet (enabled by default): this is how `auth`, `admin` and the project's own modules end up in it. `admin` has `requires: {"auth": ...}` in its manifest, so `auth` cannot be disabled while `admin` is enabled. A task scheduler is not part of the core, it is the `scheduler` module.
 
-## Безопасность
+## Security
 
-- **Cookie сессии:** `HttpOnly`, `SameSite=Lax`, срок жизни `SESSION_TTL`, новый токен при входе. `Secure` включается настройкой `COOKIE_SECURE` или определяется по `X-Forwarded-Proto` при включённом `TRUST_PROXY`. В базе хранится хэш токена, а не сам токен.
-- **CSRF** (GET никогда не меняет состояние). Для POST, PUT, PATCH, DELETE:
-  1. `Sec-Fetch-Site`: `same-origin` пропускаем, `cross-site` отклоняем;
-  2. иначе проверяем `Origin` (схема, хост и порт целиком) против `SITE_URL` и `Host` (на локальной разработке `localhost:PORT` допускается);
-  3. `Origin: null` отклоняем; если `Origin` нет, смотрим `Referer`; если нет ничего, запрос отклоняется.
+- **Session cookie:** `HttpOnly`, `SameSite=Lax`, lifetime `SESSION_TTL`, a new token on login. `Secure` is enabled by the `COOKIE_SECURE` setting or determined by `X-Forwarded-Proto` when `TRUST_PROXY` is on. The database stores the token hash, not the token itself.
+- **CSRF** (GET never changes state). For POST, PUT, PATCH, DELETE:
+  1. `Sec-Fetch-Site`: `same-origin` is let through, `cross-site` is rejected;
+  2. otherwise check `Origin` (scheme, host and port in full) against `SITE_URL` and `Host` (on local development `localhost:PORT` is allowed);
+  3. `Origin: null` is rejected; if there is no `Origin`, look at `Referer`; if there is nothing, the request is rejected.
   
-  Запросы без `Origin` и `Referer` (например, `curl`) отклоняются и на `/api/`: это осознанное ограничение. API-клиентам вне браузера нужен отдельный механизм (токены), он делается модулем позже.
-- **Пароли:** только асинхронный `crypto.scrypt`, соль 16 байт, ключ 64 байта, параметры по умолчанию N=2^17, r=8, p=1 (`maxmem` поднимается под них). Формат строки `scrypt$log2N$r$p$соль_base64url$хэш_base64url`. При проверке параметры берутся из строки, но ограничиваются сверху (защита от подделанной записи в БД); сравнение через `timingSafeEqual`. Памяти одного хэша 128·N·r байт (при N=2^17 это 128 МиБ), поэтому параллельные входы ограничиваются очередью.
-- **Секреты:** `.env` в `.gitignore`, `.env.example` в репозитории, ключ сессий `SESSION_SECRET` генерирует `setup.js`.
-- **Прокси:** `TRUST_PROXY=N` (число доверенных прокси; 0 выключено). `X-Forwarded-*` учитываем только при N>0; адрес клиента берётся из `X-Forwarded-For` справа, N-м элементом.
-- **Лимит попыток входа:** счётчик в памяти по IP и по логину. На неудачные попытки по одному логину растёт задержка ответа, а не блокировка (блокировка позволила бы заблокировать чужой аккаунт). После перезапуска счётчик сбрасывается, это допустимо.
-- **Первый админ:** создаётся только через `setup.js`, пароль вводится скрытым вводом и в `.env` не хранится. Потерянный пароль сбрасывается командой `node setup.js passwd <логин>`.
+  Requests without `Origin` and `Referer` (for example `curl`) are rejected on `/api/` too: this is a deliberate limitation. API clients outside the browser need a separate mechanism (tokens); it will be done as a module later.
+- **Passwords:** only asynchronous `crypto.scrypt`, 16-byte salt, 64-byte key, default parameters N=2^17, r=8, p=1 (`maxmem` is raised accordingly). String format `scrypt$log2N$r$p$salt_base64url$hash_base64url`. On verification the parameters are taken from the string but capped from above (protection against a forged DB record); comparison via `timingSafeEqual`. One hash takes 128·N·r bytes of memory (128 MiB at N=2^17), so parallel logins are limited by a queue.
+- **Secrets:** `.env` is in `.gitignore`, `.env.example` is in the repository, the session key `SESSION_SECRET` is generated by `setup.js`.
+- **Proxy:** `TRUST_PROXY=N` (number of trusted proxies; 0 is off). `X-Forwarded-*` is honored only when N>0; the client address is taken from `X-Forwarded-For` from the right, as the Nth element.
+- **Login attempt limit:** an in-memory counter by IP and by login. Failed attempts on one login increase the response delay rather than blocking (blocking would let someone lock out another person's account). After a restart the counter is reset, which is acceptable.
+- **First admin:** created only through `setup.js`, the password is entered with hidden input and is not stored in `.env`. A lost password is reset with the command `node setup.js passwd <login>`.
 
-## База данных
+## Database
 
-- **SQLite (`db.sqlite`)** всегда включён. Включаем WAL, `busy_timeout`, `PRAGMA foreign_keys=ON`. Хранит служебное: пользователей, роли, сессии, настройки системы, список модулей и их состояние, версии миграций, журнал действий, небольшие данные модулей. Синхронный, поэтому тяжёлую аналитику в ядро и SQLite не кладём.
-- **Postgres (`db.pg`)** опционален, для больших объёмов данных. Включается строкой подключения в `.env`; `pg` ставится только тогда. Без настройки `db.pg` отсутствует.
-- Обе базы работают параллельно через **общий асинхронный интерфейс**. SQL остаётся диалектным: адаптер ничего не переписывает, плейсхолдеры для SQLite `?`, для Postgres `$1`; в модуле SQL, зависящий от базы, лежит в отдельных файлах.
-  - `await db.run(sql, params)` возвращает `{changes, lastId}` (для Postgres `lastId` берётся из `RETURNING id`, если он есть в запросе);
-  - `await db.get(sql, params)` одну строку или `undefined`;
-  - `await db.all(sql, params)` массив строк;
-  - `await db.tx(async tx => { ... })`: колбэк получает объект `tx` с теми же `run/get/all`; для Postgres это отдельный клиент из пула, коммит при нормальном завершении, откат при исключении.
-- **Изоляция транзакций в SQLite.** Соединение одно, поэтому все операции записи (и `tx`, и обычные `db.run`) идут через одну очередь; на время транзакции запросы вне её ждут. Внутри `tx` нельзя ждать сторонние операции (сеть, диск).
-- **Миграции:** нумерованные SQL-файлы в `modules/<имя>/migrations/sqlite/001_*.sql` и `.../migrations/pg/001_*.sql` (у ядра `core/migrations/sqlite/` и `core/migrations/pg/`). Таблицу версий раннер создаёт сам (`CREATE TABLE IF NOT EXISTS`) в каждой базе отдельно, записи с префиксом модуля. Модулю с `db: ["sqlite"]` папка `migrations/pg/` не нужна. Применяются при каждом старте (только новые, по возрастанию номеров) и при `add`/`update`. Таблицы `sessions`, «журнал действий» и «настройки» создаёт миграция ядра (префикс `core`), `users` и `roles` миграция `auth`.
-- Данные двух баз нельзя объединить одним SQL-запросом. Правило: связанные данные лежат в одной базе. **Переноса данных между SQLite и Postgres нет.**
-- **Резервная копия SQLite:** `node setup.js backup` делает `VACUUM INTO` в новый файл `data/backup/<дата-время>.sqlite` (например `2026-12-12T10-30-00.sqlite`) и хранит последние N копий (N в конфиге). Копия содержит только базу: файлы `data/files/` в неё не входят и копируются отдельно. Простое копирование файла SQLite при WAL небезопасно. Postgres команда не покрывает: для него `pg_dump` вручную.
+- **SQLite (`db.sqlite`)** is always on. We enable WAL, `busy_timeout`, `PRAGMA foreign_keys=ON`. It stores service data: users, roles, sessions, system settings, the module list and state, migration versions, the action log, small module data. It is synchronous, so we do not put heavy analytics in the core and SQLite.
+- **Postgres (`db.pg`)** is optional, for large volumes of data. It is enabled by a connection string in `.env`; `pg` is installed only then. Without configuration `db.pg` is absent.
+- Both databases work in parallel through a **common asynchronous interface**. SQL stays dialect-specific: the adapter rewrites nothing, placeholders are `?` for SQLite and `$1` for Postgres; in a module, database-dependent SQL lives in separate files.
+  - `await db.run(sql, params)` returns `{changes, lastId}` (for Postgres `lastId` is taken from `RETURNING id` if it is in the query);
+  - `await db.get(sql, params)` one row or `undefined`;
+  - `await db.all(sql, params)` an array of rows;
+  - `await db.tx(async tx => { ... })`: the callback receives a `tx` object with the same `run/get/all`; for Postgres it is a separate client from the pool, committed on normal completion, rolled back on exception.
+- **Transaction isolation in SQLite.** There is a single connection, so all write operations (both `tx` and plain `db.run`) go through one queue; for the duration of a transaction, queries outside it wait. Inside `tx` you must not wait for third-party operations (network, disk).
+- **Migrations:** numbered SQL files in `modules/<name>/migrations/sqlite/001_*.sql` and `.../migrations/pg/001_*.sql` (for the core `core/migrations/sqlite/` and `core/migrations/pg/`). The runner creates the versions table itself (`CREATE TABLE IF NOT EXISTS`) in each database separately, with records prefixed by the module. A module with `db: ["sqlite"]` does not need a `migrations/pg/` folder. They are applied at every startup (only new ones, in ascending number order) and on `add`/`update`. The `sessions`, "action log" and "settings" tables are created by a core migration (prefix `core`), `users` and `roles` by the `auth` migration.
+- Data of the two databases cannot be combined in one SQL query. Rule: related data lives in one database. **There is no data transfer between SQLite and Postgres.**
+- **SQLite backup:** `node setup.js backup` does `VACUUM INTO` a new file `data/backup/<date-time>.sqlite` (for example `2026-12-12T10-30-00.sqlite`) and keeps the latest N copies (N in the config). The copy contains only the database: the `data/files/` files are not included and are copied separately. Simply copying a SQLite file with WAL is unsafe. The command does not cover Postgres: use `pg_dump` manually for it.
 
-## Модули
+## Modules
 
-- Каждая система лежит в `modules/<имя>/` и подключается без правки ядра: регистрирует свои роуты и логику.
-- Если модуль требует `pg`, а Postgres не подключён, сервер выдаёт понятную ошибку при старте. Маршруты модуля собираются во временный список и применяются только после успешного `register()`. Если `register()` бросил исключение или миграция модуля при старте не прошла, сервер пропускает этот модуль, логирует ошибку и продолжает работу; модули, зависящие от него, тоже пропускаются. Ошибка миграции самого ядра останавливает сервер.
-- Включение и выключение модулей применяется после перезапуска. Выключить модуль, от которого зависят другие включённые модули, нельзя.
+- Each system lives in `modules/<name>/` and is plugged in without changing the core: it registers its own routes and logic.
+- If a module requires `pg` and Postgres is not connected, the server gives a clear error at startup. A module's routes are collected into a temporary list and applied only after a successful `register()`. If `register()` throws or a module's migration fails at startup, the server skips that module, logs the error and keeps running; modules that depend on it are skipped too. A migration error of the core itself stops the server.
+- Enabling and disabling modules takes effect after a restart. A module on which other enabled modules depend cannot be disabled.
 
-### Маршруты
+### Routes
 
 ```
-router.get(path, handler, options)   // также post, put, patch, delete
+router.get(path, handler, options)   // also post, put, patch, delete
 options: { private, roles, noindex, public, bodyLimit, lang, langs, loginLimit }
 ```
 
-- `private` (по умолчанию false): требует входа. Подразумевает `noindex`.
-- `roles`: например `['admin']`; подразумевает `private`.
-- `noindex`: заголовок `X-Robots-Tag: noindex`. По умолчанию false; у JSON-ответов и страниц ошибок ядро ставит `noindex` само.
-- `public`: попадает в `sitemap.xml`. Несовместим с `private`, `noindex` и `lang: false`.
-- `bodyLimit`: лимит тела запроса для маршрута (загрузка файлов).
-- `lang` (по умолчанию true): `false` отключает языковой префикс (вход, админка). Пути `/api/*` и служебные пути (см. таблицу префикса) безпрефиксны по правилу ядра, флаг для них не нужен; маршрут под `/api/` без `lang: false` всё равно работает без префикса.
-- `langs` (по умолчанию все из `LANGS`): на каких языках существует страница. По нему строятся `hreflang` (в `{{head}}`) и `xhtml:link` в `sitemap.xml`; `x-default` указывает на версию на `DEFAULT_LANG`.
-- Неавторизованный GET на `private` страницу редиректит на `/login?next=<путь>`; `next` принимается только как относительный путь (защита от open redirect). Для `/api/*` и не-GET ответ 401.
+- `private` (default false): requires login. Implies `noindex`.
+- `roles`: for example `['admin']`; implies `private`.
+- `noindex`: the `X-Robots-Tag: noindex` header. Default false; for JSON responses and error pages the core sets `noindex` itself.
+- `public`: goes into `sitemap.xml`. Incompatible with `private`, `noindex` and `lang: false`.
+- `bodyLimit`: request body limit for the route (file uploads).
+- `lang` (default true): `false` disables the language prefix (login, admin). `/api/*` paths and service paths (see the prefix table) are prefix-free by core rule, the flag is not needed for them; a route under `/api/` without `lang: false` still works without a prefix.
+- `langs` (default all from `LANGS`): in which languages the page exists. `hreflang` (in `{{head}}`) and `xhtml:link` in `sitemap.xml` are built from it; `x-default` points to the version in `DEFAULT_LANG`.
+- An unauthenticated GET to a `private` page redirects to `/login?next=<path>`; `next` is accepted only as a relative path (open redirect protection). For `/api/*` and non-GET the response is 401.
 
-### Манифест и контракт
+### Manifest and contract
 
-Файл `module.json` в папке модуля. Пример:
+The `module.json` file in the module folder. Example:
 
 ```json
 {
@@ -127,121 +127,121 @@ options: { private, roles, noindex, public, bodyLimit, lang, langs, loginLimit }
 }
 ```
 
-- `core`: допустимый диапазон версий ядра (версия ядра в `package.json`).
-- `db`: поддерживаемые базы (`["sqlite"]`, `["pg"]` или `["sqlite", "pg"]`). SQLite есть всегда, поэтому `["pg"]` означает «модулю обязателен Postgres», а `["sqlite", "pg"]` «работает с любой из баз» (нужны миграции для обеих).
-- `requires`: зависимости от других модулей (читатель PDF требует `files`).
-- `npm`: пакеты «имя: диапазон», нужные только этому модулю. Если в репозитории модуля есть свой `package.json`, источник зависимостей один: `module.json`; `setup.js` при установке сам пишет в папку модуля минимальный `package.json` (`{"private": true, "type": "module", "dependencies": {...из module.json}}`), перезаписывая репозиторный. Так `npm` не поднимается к корневому `package.json`, а файлы модуля остаются ESM.
-- `setup`: необязательный хук мастера установки, путь к файлу с `export default async function setup(ctx)` (`auth` создаёт первого админа). `ctx = {db, config, log, prompt, hashPassword}`. Хук вызывается только мастером, после применения миграций.
-- `commands`: необязательные команды для `setup.js`, например `{"passwd": "cli/passwd.js"}`: `setup.js` делегирует такую команду модулю; если модуль не установлен, выдаёт понятную ошибку.
-- `entry`: точка входа, `export default async function register(app)`.
+- `core`: the acceptable range of core versions (the core version is in `package.json`).
+- `db`: supported databases (`["sqlite"]`, `["pg"]` or `["sqlite", "pg"]`). SQLite is always there, so `["pg"]` means "the module requires Postgres", and `["sqlite", "pg"]` means "works with either database" (migrations for both are needed).
+- `requires`: dependencies on other modules (a PDF reader requires `files`).
+- `npm`: packages as "name: range", needed only by this module. If the module's repository has its own `package.json`, there is a single source of dependencies: `module.json`; on install `setup.js` itself writes a minimal `package.json` into the module folder (`{"private": true, "type": "module", "dependencies": {...from module.json}}`), overwriting the repository's one. This way `npm` does not climb to the root `package.json`, and the module's files remain ESM.
+- `setup`: an optional install wizard hook, a path to a file with `export default async function setup(ctx)` (`auth` creates the first admin). `ctx = {db, config, log, prompt, hashPassword}`. The hook is called only by the wizard, after migrations are applied.
+- `commands`: optional commands for `setup.js`, for example `{"passwd": "cli/passwd.js"}`: `setup.js` delegates such a command to the module; if the module is not installed, it gives a clear error.
+- `entry`: the entry point, `export default async function register(app)`.
 
-Объект `app`: `server` (http-сервер, для `upgrade`), `router`, `db` (`db.sqlite`, `db.pg` если подключён), `events`, `config`, `log`, `t(lang, key, params)`, `render(req, res, view, data)`, `getSession(req)` (возвращает `Promise`), `createSession(req, res, userId)`, `destroySession(req, res)`, `hashPassword(p)`, `verifyPassword(p, hash)`, `setUserLoader(fn)`, `addSitemapProvider(fn)`, `onShutdown(fn)`.
+The `app` object: `server` (http server, for `upgrade`), `router`, `db` (`db.sqlite`, `db.pg` if connected), `events`, `config`, `log`, `t(lang, key, params)`, `render(req, res, view, data)`, `getSession(req)` (returns a `Promise`), `createSession(req, res, userId)`, `destroySession(req, res)`, `hashPassword(p)`, `verifyPassword(p, hash)`, `setUserLoader(fn)`, `addSitemapProvider(fn)`, `onShutdown(fn)`.
 
-Лимит попыток входа ядро применяет само, до вызова обработчика маршрута входа (маршрут помечается опцией `loginLimit: true`). У модуля свои папки `views/` (шаблоны ищутся сначала в `views/` проекта, потом в модуле), `i18n/`, `migrations/`.
+The core applies the login attempt limit itself, before calling the login route handler (the route is marked with the `loginLimit: true` option). A module has its own `views/` folders (templates are looked up first in the project's `views/`, then in the module), `i18n/`, `migrations/`.
 
-### Репозитории
+### Repositories
 
-Каждый модуль (`ws`, `files`, `scheduler` и все будущие) живёт в отдельном репозитории: ядро остаётся маленьким, модули версионируются и обновляются независимо. Ядро, `auth` и `admin` входят в шаблон; `ws`, `files` и `scheduler` ставятся отдельно.
+Each module (`ws`, `files`, `scheduler` and all future ones) lives in a separate repository: the core stays small, and modules are versioned and updated independently. The core, `auth` and `admin` are part of the template; `ws`, `files` and `scheduler` are installed separately.
 
-### Установка модулей (только командой, вручную не подключаем)
+### Installing modules (only by command, no manual plugging)
 
-Нужны установленные `git` и `npm` (идёт с Node). Разрешены только адреса `https://github.com/<владелец>/<репозиторий>`; другие транспорты (`ext::`, `file://`, `git@...`) и приватные репозитории не поддерживаем. `node setup.js add <url>[@тег]`:
-1. показывает предупреждение, что модуль выполняет чужой код, и просит подтверждение;
-2. клонирует во временную папку (без `@тег` берётся последний тег по нашему semver-разбору из `git ls-remote --tags`, если тегов нет, HEAD) и читает `module.json`;
-3. проверяет имя по `^[a-z][a-z0-9-]*$`, что имя не занято (в том числе `auth` и `admin`), версию ядра, зависимости и доступность нужной базы;
-4. переносит в `modules/<имя>/`, удалив из клона `.git` (вложенного репозитория быть не должно; для `update` нужный SHA берётся из `modules.lock`);
-5. ставит npm-пакеты из `module.json` в `modules/<имя>/node_modules` командой `npm install --ignore-scripts` (с `cwd` в папке модуля);
-6. применяет миграции модуля;
-7. пишет в `modules.lock` url, тег, SHA коммита, версию и зафиксированные версии npm-пакетов; записывает модуль в таблицу `modules` в SQLite;
-8. после перезапуска сервер подхватывает модуль сам.
+`git` and `npm` (it comes with Node) must be installed. Only addresses `https://github.com/<owner>/<repository>` are allowed; other transports (`ext::`, `file://`, `git@...`) and private repositories are not supported. `node setup.js add <url>[@tag]`:
+1. shows a warning that the module runs third-party code and asks for confirmation;
+2. clones into a temporary folder (without `@tag` it takes the latest tag by our semver parser from `git ls-remote --tags`, or HEAD if there are no tags) and reads `module.json`;
+3. checks the name against `^[a-z][a-z0-9-]*$`, that the name is not taken (including `auth` and `admin`), the core version, the dependencies and the availability of the required database;
+4. moves it to `modules/<name>/`, removing `.git` from the clone (there must be no nested repository; for `update` the needed SHA is taken from `modules.lock`);
+5. installs the npm packages from `module.json` into `modules/<name>/node_modules` with `npm install --ignore-scripts` (with `cwd` in the module folder);
+6. applies the module's migrations;
+7. writes to `modules.lock` the url, tag, commit SHA, version and the pinned versions of the npm packages; records the module in the `modules` table in SQLite;
+8. after a restart the server picks the module up by itself.
 
-Если шаги 4–7 упали, `add` откатывает сделанное: удаляет перенесённую папку и запись в `modules.lock` (таблицы, уже созданные миграциями, остаются и перечисляются в сообщении об ошибке).
+If steps 4–7 fail, `add` rolls back what was done: deletes the moved folder and the `modules.lock` entry (tables already created by migrations remain and are listed in the error message).
 
-Остальные команды: `install` (на чистом клоне сначала ставит корневые зависимости, если `pg` есть в `dependencies` корневого `package.json` (`.env` на чистом клоне нет), затем все модули по `modules.lock` и заполняет таблицу `modules`), `list`, `update` (с проверкой совместимости), `remove`, `backup`, `passwd`. `remove` по умолчанию оставляет таблицы и данные модуля (в том числе `data/files/`), удаляет их только по отдельному явному подтверждению. Установку модулей через веб-админку не делаем (скачивание и запуск чужого кода из браузера небезопасны); в админке только включение/выключение и статус.
+The other commands: `install` (on a clean clone first installs the root dependencies if `pg` is in `dependencies` of the root `package.json` (there is no `.env` on a clean clone), then all modules from `modules.lock`, and fills the `modules` table), `list`, `update` (with a compatibility check), `remove`, `backup`, `passwd`. By default `remove` leaves the module's tables and data (including `data/files/`) and deletes them only on a separate explicit confirmation. We do not install modules through the web admin (downloading and running third-party code from a browser is unsafe); the admin only enables/disables and shows status.
 
-### Модуль files
+### The files module
 
-Загрузка, выгрузка, список, удаление. Файлы на диске в `data/files/` под сгенерированным id, исходное имя только в метаданных (имя, размер, владелец, права) в SQLite. Без зависимостей, но разбор multipart сложный: границы в чанках, вложенные заголовки, `filename*=`, потоковая запись на диск, лимиты (через `bodyLimit` маршрута), очистка при обрыве. Это отдельная задача с тестами; можно начать с одного файла за запрос. Чтение содержимого форматов (PDF, Excel и т.п.) делается отдельными модулями поверх `files`, по одному на формат.
+Upload, download, list, delete. Files on disk in `data/files/` under a generated id, the original name only in metadata (name, size, owner, permissions) in SQLite. No dependencies, but multipart parsing is complex: boundaries across chunks, nested headers, `filename*=`, streaming to disk, limits (via the route's `bodyLimit`), cleanup on disconnect. This is a separate task with tests; one file per request is a possible start. Reading the contents of formats (PDF, Excel, etc.) is done by separate modules on top of `files`, one per format.
 
-## Шаблонизатор и индексация
+## Template engine and indexing
 
-- Серверные HTML-шаблоны в ядре, без зависимостей. Шаблоны в `views/`.
-- Страница отдаётся уже готовой; динамика через JS и API там, где она нужна. Кэш шаблонов в production.
-- **Закрытые разделы** (вход, кабинет, админка) помечаются флагами `private`/`noindex`: ядро добавляет заголовок `X-Robots-Tag: noindex`. В `robots.txt` такие разделы **не** добавляются в `Disallow`: закрытую страницу робот не откроет и заголовка не увидит. `Disallow` в `robots.txt` только для служебных путей, которые не должны даже сканироваться (например `/api/`).
+- Server-side HTML templates in the core, no dependencies. Templates are in `views/`.
+- The page is served ready-made; dynamics via JS and API where needed. Template cache in production.
+- **Private sections** (login, account, admin) are marked with the `private`/`noindex` flags: the core adds the `X-Robots-Tag: noindex` header. Such sections are **not** added to `Disallow` in `robots.txt`: a robot will not open a private page and will not see the header. `Disallow` in `robots.txt` is only for service paths that should not even be crawled (for example `/api/`).
 
-## Спецификации для старта
+## Specifications for start
 
-**Синтаксис шаблонов** (мини-спецификация, уточняется в тестах):
-- `{{name}}`, `{{user.name}}`: вывод с экранированием (всегда `& < > " '`); значения, занимающие весь атрибут `href` и `src`, дополнительно проверяются по белому списку схем (`http`, `https`, `mailto`, относительные). Подстановки внутри `<script>`, `<style>` и атрибутов `on*=` запрещены, кроме `{{json}}`.
-- `{{{raw}}}`: сырой вывод, использовать только для доверенного HTML.
-- `{{json data}}`: JSON, безопасный для `<script>` (экранирование `<`, `>`, `&`, U+2028/2029). Это единственное исключение из запрета подстановок в `<script>`.
-- `{{#if cond}}...{{else}}...{{/if}}`, `{{#unless cond}}...{{/unless}}`: условие по истинности значения, выражений и сравнений нет; роли и прочее передаются булевыми флагами в контексте (`isAdmin`).
-- `{{#each items}}...{{else}}...{{/each}}`: цикл; `else` для пустого списка; внутри `this`, `@index`, `@first`, `@last`, `@root` (внешний контекст); вложенные циклы разрешены.
-- `{{> partial}}`: вставка `views/partials/partial.html` с текущим контекстом.
-- `{{layout 'name'}}` в начале страницы и `{{@content}}` в `views/layouts/name.html`: подстановка страницы в каркас.
-- `{{head}}` в `<head>` каркаса: сюда ядро вставляет `hreflang`, `canonical` и `title`/`description` из контекста.
-- `{{t 'menu.home'}}`, `{{t 'hello' name=user.name}}`: перевод по ключу с параметрами. Если ключа нет в нужном языке, берётся `DEFAULT_LANG`; если нет и там, выводится сам ключ и пишется предупреждение в лог.
-- Выражения не вычисляются, доступа к прототипам (`__proto__`, `constructor`) нет.
+**Template syntax** (a mini-specification, refined in tests):
+- `{{name}}`, `{{user.name}}`: output with escaping (always `& < > " '`); values that make up the whole `href` and `src` attribute are additionally checked against a whitelist of schemes (`http`, `https`, `mailto`, relative). Substitutions inside `<script>`, `<style>` and `on*=` attributes are forbidden, except `{{json}}`.
+- `{{{raw}}}`: raw output, use only for trusted HTML.
+- `{{json data}}`: JSON safe for `<script>` (escaping `<`, `>`, `&`, U+2028/2029). This is the only exception to the ban on substitutions in `<script>`.
+- `{{#if cond}}...{{else}}...{{/if}}`, `{{#unless cond}}...{{/unless}}`: a condition on the truthiness of a value, no expressions and no comparisons; roles and the like are passed as boolean flags in the context (`isAdmin`).
+- `{{#each items}}...{{else}}...{{/each}}`: a loop; `else` for an empty list; inside `this`, `@index`, `@first`, `@last`, `@root` (the outer context); nested loops are allowed.
+- `{{> partial}}`: inserts `views/partials/partial.html` with the current context.
+- `{{layout 'name'}}` at the start of a page and `{{@content}}` in `views/layouts/name.html`: puts the page into the layout.
+- `{{head}}` in the layout's `<head>`: the core inserts `hreflang`, `canonical` and `title`/`description` from the context here.
+- `{{t 'menu.home'}}`, `{{t 'hello' name=user.name}}`: translation by key with parameters. If the key is missing in the needed language, `DEFAULT_LANG` is used; if it is missing there too, the key itself is output and a warning is written to the log.
+- Expressions are not evaluated, there is no access to prototypes (`__proto__`, `constructor`).
 
-**Разбор языкового префикса пути** (при нескольких языках в `LANGS`; сначала роутер по пути определяет, есть ли маршрут с `lang: false` или служебный путь):
+**Parsing the language prefix of the path** (with several languages in `LANGS`; first the router determines by the path whether there is a route with `lang: false` or a service path):
 
-| Путь | Результат |
+| Path | Result |
 |---|---|
-| `/en/about` | язык `en`, роутер видит `/about` |
-| `/en`, `/en/` | каноническая форма без завершающего слэша `/en`; `/en/` редирект 301 на `/en` |
-| `/about` (публичная страница без префикса) | GET: редирект 301 на `/<DEFAULT_LANG>/about`; не GET: 404 |
-| `/xx/about` (неизвестный префикс) | 404 |
-| `/en/about/` | редирект 301 на `/en/about` (для не-GET 308) |
-| `/health`, `/robots.txt`, `/sitemap.xml`, `/sitemap-*.xml`, `/favicon.ico`, статика, `/api/*` | без префикса, редиректа нет |
-| `/ru/admin`, `/ru/login` (маршруты с `lang: false`) | GET: редирект 301 на `/admin`, `/login`; не GET: 404 |
-| `/admin`, `/login` | без префикса; язык из cookie `lang` (её ставит переключатель языков), иначе `DEFAULT_LANG` |
-| `/` | редирект 302 на `/<DEFAULT_LANG>`; страницы выбора языка нет |
+| `/en/about` | language `en`, the router sees `/about` |
+| `/en`, `/en/` | canonical form without a trailing slash `/en`; `/en/` redirects 301 to `/en` |
+| `/about` (a public page without a prefix) | GET: 301 redirect to `/<DEFAULT_LANG>/about`; non-GET: 404 |
+| `/xx/about` (unknown prefix) | 404 |
+| `/en/about/` | 301 redirect to `/en/about` (308 for non-GET) |
+| `/health`, `/robots.txt`, `/sitemap.xml`, `/sitemap-*.xml`, `/favicon.ico`, static files, `/api/*` | no prefix, no redirect |
+| `/ru/admin`, `/ru/login` (routes with `lang: false`) | GET: 301 redirect to `/admin`, `/login`; non-GET: 404 |
+| `/admin`, `/login` | no prefix; language from the `lang` cookie (set by the language switcher), otherwise `DEFAULT_LANG` |
+| `/` | 302 redirect to `/<DEFAULT_LANG>`; there is no language selection page |
 
-Если в `LANGS` один язык, префикса нет вообще и все правила выше отключены.
+If `LANGS` has one language, there is no prefix at all and all the rules above are off.
 
-## Многоязычность (i18n, в ядре)
+## Multilingual support (i18n, in the core)
 
-Почти все проекты многоязычные, поэтому i18n живёт в ядре.
+Almost all projects are multilingual, so i18n lives in the core.
 
-- Конфиг: `LANGS=lt,en,ru`, `DEFAULT_LANG=lt`, `SITE_URL=https://example.com` (нужен для абсолютных адресов в `canonical`, `hreflang`, `sitemap.xml`, `robots.txt` и для проверки CSRF).
-- Язык берётся из первой части пути, см. таблицу выше. Маршруты не дублируются.
-- Словари в `i18n/<язык>.json`, плоские ключи вида `menu.home`. Модули приносят свои словари в `modules/<имя>/i18n/`; ключи модуля обязаны начинаться с его имени (`files.upload`), иначе столкнутся с другими.
-- Переменная `lang` в шаблонах для переключателя языков; переключатель ставит cookie `lang`.
-- Страница объявляет, на каких языках она существует; `hreflang` (с `x-default`) выводятся только для них, чтобы не было ссылок на 404.
-- `sitemap.xml` генерируется по маршрутам с флагом `public` и провайдерам из `addSitemapProvider`: альтернативные языки через `xhtml:link` внутри записи; если URL больше 50 000 или файл больше 50 МБ, делается индексный `sitemap.xml` со списком файлов.
-- Автоперенаправления по языку браузера нет. Редиректы `/` и `/about` без префикса постоянные (301) или короткие (302) и ведут на один адрес, роботам это не мешает.
-- Для SEO у каждого языка свой адрес; переведено всё, включая `title` и `description`.
+- Config: `LANGS=en,lt,ru`, `DEFAULT_LANG=en`, `SITE_URL=https://example.com` (needed for absolute addresses in `canonical`, `hreflang`, `sitemap.xml`, `robots.txt` and for the CSRF check).
+- The language is taken from the first part of the path, see the table above. Routes are not duplicated.
+- Dictionaries in `i18n/<language>.json`, flat keys like `menu.home`. Modules bring their own dictionaries in `modules/<name>/i18n/`; a module's keys must start with its name (`files.upload`), otherwise they will collide with others.
+- The `lang` variable in templates is for the language switcher; the switcher sets the `lang` cookie.
+- A page declares in which languages it exists; `hreflang` (with `x-default`) is output only for them, so there are no links to 404.
+- `sitemap.xml` is generated from routes with the `public` flag and providers from `addSitemapProvider`: alternative languages via `xhtml:link` inside the entry; if there are more than 50,000 URLs or the file is larger than 50 MB, an index `sitemap.xml` with a list of files is made.
+- There is no automatic redirect by browser language. The redirects of `/` and `/about` without a prefix are permanent (301) or short (302) and lead to one address; this does not bother robots.
+- For SEO each language has its own address; everything is translated, including `title` and `description`.
 
-## Авторизация и админка (модули `auth` и `admin`)
+## Authorization and admin (the `auth` and `admin` modules)
 
-- Пароли и сессии: см. «Безопасность». `auth` создаёт таблицы `users` и `roles` и регистрирует `setUserLoader`.
-- Роли: `user`, `admin`. Первый админ создаётся при установке: `setup.js` вызывает хук `setup` модуля `auth`.
-- Админка минимальная: список пользователей, блокировка, удаление, смена роли, журнал действий. Доступна только `admin`.
-- Позже, не в первой версии: восстановление пароля и подтверждение e-mail (нужна почта, значит отдельный модуль), двухфакторная аутентификация.
+- Passwords and sessions: see "Security". `auth` creates the `users` and `roles` tables and registers `setUserLoader`.
+- Roles: `user`, `admin`. The first admin is created at install time: `setup.js` calls the `setup` hook of the `auth` module.
+- The admin panel is minimal: user list, blocking, deletion, role change, action log. Available only to `admin`.
+- Later, not in the first version: password recovery and e-mail confirmation (requires mail, hence a separate module), two-factor authentication.
 
-## WebSocket (модуль `ws`, не в ядре)
+## WebSocket (the `ws` module, not in the core)
 
-- Отдельный репозиторий, ставится командой `add`. Включённость хранится в списке модулей, как у остальных.
-- Реализация без зависимостей, реально 300+ строк: «рукопожатие» через `crypto`, маскирование и фрагментация кадров, закрывающий кадр, ping/pong по таймеру, обрывы, лимит размера, backpressure.
-- Подключается к `app.server` через событие `upgrade`. Сессию берёт через `app.getSession(req)`, анонимов не пускаем. При рукопожатии проверяется `Origin` против `SITE_URL`/`Host`; запрос без `Origin` отклоняется. Сокеты после `upgrade` закрывает сам модуль в хуке `onShutdown`.
-- Таймауты запросов (`requestTimeout`) соединение после `upgrade` не рвут; долгоживущие соединения контролирует сам модуль по ping/pong.
-- Интерфейс для модулей: приём `ws.on(...)`, отправка `ws.send(userId, ...)` и `ws.broadcast(...)`.
+- A separate repository, installed with the `add` command. Whether it is enabled is stored in the module list, like for the others.
+- A dependency-free implementation, realistically 300+ lines: handshake via `crypto`, masking and frame fragmentation, the close frame, ping/pong on a timer, disconnects, size limit, backpressure.
+- Attaches to `app.server` through the `upgrade` event. Takes the session via `app.getSession(req)`, anonymous users are not let in. During the handshake `Origin` is checked against `SITE_URL`/`Host`; a request without `Origin` is rejected. Sockets after `upgrade` are closed by the module itself in the `onShutdown` hook.
+- Request timeouts (`requestTimeout`) do not drop a connection after `upgrade`; long-lived connections are controlled by the module itself via ping/pong.
+- Interface for modules: receiving with `ws.on(...)`, sending with `ws.send(userId, ...)` and `ws.broadcast(...)`.
 
-## Развёртывание
+## Deployment
 
-- Сначала GitHub-шаблон («Use this template» или клон с удалением `.git` и новым `git init`, чтобы история шаблона не тянулась), затем `node setup.js`.
-- Мастер `setup.js` спрашивает: порт, `SITE_URL`, языки и язык по умолчанию, `TRUST_PROXY`, первого админа (скрытый ввод пароля), Postgres да/нет (и строку подключения). Он генерирует `SESSION_SECRET`, создаёт `.env`, применяет миграции, создаёт админа. Для CI и Docker те же значения можно передать флагами или переменными окружения (без диалога). Повторный запуск не перезаписывает существующий `.env` и не затирает данные: предлагает только недостающее.
-- Упаковка в npm-пакет (`npx create-...`): возможно позже, когда база устоится.
-- Запуск как служба: за обратным прокси (nginx или Caddy, TLS), `TRUST_PROXY`, systemd-юнит или pm2; на Windows NSSM или планировщик задач. Описать в README коротким разделом с примером unit-файла после первой рабочей версии.
+- First the GitHub template ("Use this template" or a clone with `.git` removed and a new `git init`, so that the template history is not carried over), then `node setup.js`.
+- The `setup.js` wizard asks for: port, `SITE_URL`, languages and default language, `TRUST_PROXY`, the first admin (hidden password input), Postgres yes/no (and the connection string). It generates `SESSION_SECRET`, creates `.env`, applies migrations, creates the admin. For CI and Docker the same values can be passed by flags or environment variables (without a dialog). Running it again does not overwrite an existing `.env` and does not wipe data: it offers only what is missing.
+- Packaging as an npm package (`npx create-...`): possibly later, when the base has settled.
+- Running as a service: behind a reverse proxy (nginx or Caddy, TLS), `TRUST_PROXY`, a systemd unit or pm2; on Windows NSSM or Task Scheduler. Describe it in the README as a short section with an example unit file after the first working version.
 
-## Что делать в первую очередь
+## What to do first
 
-1. `package.json` (с `engines`, `type`, версией 0.1.0, scripts), `.env.example`, сверить `.gitignore`, `start.js` с проверкой версии Node.
-2. Ядро: сервер, роутер (с опциями маршрута), статика, конфиг, ошибки и логи, `/health`, корректное завершение, middleware (проверка входа пока заглушка: нет загрузчика пользователей, значит 401), тесты роутера и статики.
-3. Слой БД: асинхронный интерфейс, адаптер SQLite (WAL, очередь записи), миграции, `db.tx`; миграция ядра (`sessions`, `modules`, журнал, настройки).
-4. Загрузчик модулей, манифесты, собственный semver-разбор (с тестами), события, хуки `shutdown`.
-5. Минимальный `setup.js`: `.env`, `SESSION_SECRET`, миграции ядра.
-6. Шаблонизатор и i18n (с тестами): префикс языка, `robots.txt`, `X-Robots-Tag`, `sitemap.xml`, `hreflang`, `canonical`.
-7. Сессии, безопасность (CSRF, лимит входа, scrypt, подключение настоящей проверки входа через `setUserLoader`), `auth` (с хуком `setup` для первого админа и командой `passwd` через `commands`), затем `admin`.
-8. Остальные команды `setup.js`: `add`, `install`, `list`, `remove`, `update`, `backup`.
-9. После: Postgres-адаптер, затем модули `files`, `ws`, `scheduler`, служба на VPS.
+1. `package.json` (with `engines`, `type`, version 0.1.0, scripts), `.env.example`, check `.gitignore`, `start.js` with the Node version check.
+2. Core: server, router (with route options), static files, config, errors and logs, `/health`, graceful shutdown, middleware (the login check is a stub for now: no user loader means 401), router and static tests.
+3. DB layer: asynchronous interface, SQLite adapter (WAL, write queue), migrations, `db.tx`; a core migration (`sessions`, `modules`, log, settings).
+4. Module loader, manifests, our own semver parser (with tests), events, `shutdown` hooks.
+5. A minimal `setup.js`: `.env`, `SESSION_SECRET`, core migrations.
+6. Template engine and i18n (with tests): language prefix, `robots.txt`, `X-Robots-Tag`, `sitemap.xml`, `hreflang`, `canonical`.
+7. Sessions, security (CSRF, login limit, scrypt, hooking up the real login check via `setUserLoader`), `auth` (with the `setup` hook for the first admin and the `passwd` command via `commands`), then `admin`.
+8. The remaining `setup.js` commands: `add`, `install`, `list`, `remove`, `update`, `backup`.
+9. After that: the Postgres adapter, then the modules `files`, `ws`, `scheduler`, a service on a VPS.

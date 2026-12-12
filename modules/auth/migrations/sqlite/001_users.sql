@@ -1,4 +1,4 @@
--- Роли и пользователи. Логин хранится в нижнем регистре (проверяет приложение, COLLATE NOCASE страхует).
+-- Roles and users. The login is stored in lower case (the application checks it, COLLATE NOCASE is a safety net).
 CREATE TABLE roles (
   name TEXT PRIMARY KEY
 );

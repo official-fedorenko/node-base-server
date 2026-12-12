@@ -15,7 +15,7 @@ function tree(files) {
   return { root, done: () => rmSync(root, { recursive: true, force: true }) };
 }
 
-test('страница, каркас и частичный шаблон; проект перекрывает модуль', async () => {
+test('page, layout and partial; the project overrides the module', async () => {
   const p = tree({
     'project/index.html': `{{layout 'main'}}<h1>{{title}}</h1>{{> card}}`,
     'project/layouts/main.html': '<html><head>{{head}}</head><body>{{@content}}</body></html>',
@@ -30,17 +30,17 @@ test('страница, каркас и частичный шаблон; про�
   p.done();
 });
 
-test('имена проверяются, ошибки понятны, выход из папки через symlink и ".." невозможен', async () => {
+test('names are validated, errors are clear, escaping the folder via symlink or ".." is impossible', async () => {
   const p = tree({ 'v/ok.html': 'ok', 'secret.html': 'секрет' });
   const v = createViews({ dirs: [join(p.root, 'v')] });
   for (const bad of ['../secret', '..\\secret', 'a/../../secret', '/etc/x', 'A', '', 'a b', 'a\0b']) {
-    await assert.rejects(v.render(bad), /недопустимое имя/);
+    await assert.rejects(v.render(bad), /invalid template name/);
   }
-  await assert.rejects(v.render('nope'), /не найден/);
+  await assert.rejects(v.render('nope'), /not found/);
   p.done();
 });
 
-test('кэш: в production шаблон читается один раз, иначе перечитывается; ошибки не кэшируются', async () => {
+test('cache: in production a template is read once, otherwise re-read; errors are not cached', async () => {
   const p = tree({ 'v/a.html': 'one' });
   const file = join(p.root, 'v', 'a.html');
   const dev = createViews({ dirs: [join(p.root, 'v')], cache: false });
@@ -53,7 +53,7 @@ test('кэш: в production шаблон читается один раз, ин�
   prod.clear();
   assert.equal(await prod.render('a'), 'two');
   writeFileSync(join(p.root, 'v', 'broken.html'), '{{#if a}}');
-  await assert.rejects(prod.render('broken'), /не закрыт/);
+  await assert.rejects(prod.render('broken'), /unclosed block/);
   writeFileSync(join(p.root, 'v', 'broken.html'), 'fixed');
   assert.equal(await prod.render('broken'), 'fixed');
   p.done();

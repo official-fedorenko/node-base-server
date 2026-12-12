@@ -1,33 +1,33 @@
-// Серверный шаблонизатор без зависимостей и без eval: шаблон разбирается в дерево и исполняется функциями.
+// Server-side template engine with no dependencies and no eval: the template is parsed into a tree and run by functions.
 //
-// Синтаксис:
-//   {{name}}, {{user.name}}   вывод с экранированием (& < > " ')
-//   {{{raw}}}                 сырой вывод (только доверенный HTML)
-//   {{json data}}             JSON, безопасный для <script> (единственная подстановка внутри <script>)
-//   {{#if x}}..{{else}}..{{/if}}, {{#unless x}}..{{/unless}}   условие по истинности (пустой массив ложен)
-//   {{#each items}}..{{else}}..{{/each}}   цикл; внутри this, @index, @first, @last, @root
-//   {{> partial}}             вставка views/partials/partial.html с текущим контекстом
-//   {{layout 'name'}}         в начале страницы: страница вставляется в views/layouts/name.html
-//   {{@content}}              в каркасе: содержимое страницы
-//   {{head}}                  в <head> каркаса: title, description, canonical, hreflang (готовит вызывающий)
-//   {{t 'key' name=user.name}} перевод
-//   {{! комментарий }}
-// Выражения не вычисляются. Имена ищутся только среди собственных свойств текущего контекста
-// (без родительских контекстов и прототипов), на внешний контекст указывает @root.
+// Syntax:
+//   {{name}}, {{user.name}}   escaped output (& < > " ')
+//   {{{raw}}}                 raw output (trusted HTML only)
+//   {{json data}}             JSON safe for <script> (the only substitution allowed inside <script>)
+//   {{#if x}}..{{else}}..{{/if}}, {{#unless x}}..{{/unless}}   condition by truthiness (an empty array is false)
+//   {{#each items}}..{{else}}..{{/each}}   loop; inside: this, @index, @first, @last, @root
+//   {{> partial}}             inserts views/partials/partial.html with the current context
+//   {{layout 'name'}}         at the start of a page: the page is inserted into views/layouts/name.html
+//   {{@content}}              in a layout: the page content
+//   {{head}}                  in the layout's <head>: title, description, canonical, hreflang (prepared by the caller)
+//   {{t 'key' name=user.name}} translation
+//   {{! comment }}
+// Expressions are not evaluated. Names are looked up only among the own properties of the current context
+// (no parent contexts and no prototypes); @root points to the outer context.
 //
-// Защита зависит от места подстановки в HTML (его отслеживает разбор шаблона при компиляции):
-//   - внутри <script>, <style> и атрибутов on*, srcdoc, srcset подстановки запрещены, кроме {{json}}
-//     (в <script> и в атрибутах, не в <style>);
-//   - значение атрибута должно быть в кавычках, подстановки в именах тегов и атрибутов запрещены;
-//   - подстановка, занимающая весь атрибут href, src, action и т.п., проверяется по белому списку схем
-//     (http, https, mailto, относительные); в таких атрибутах значение не может начинаться с подстановки
-//     вместе с другим текстом (иначе схему не проверить);
-//   - блоки {{#if}} и {{#each}} не должны менять HTML-контекст (одна ветка открывает тег, другая нет);
-//   - шаблон и частичные шаблоны должны заканчиваться вне тега, атрибута, <script> и комментария.
+// Protection depends on where the substitution sits in the HTML (the template parser tracks this during compilation):
+//   - inside <script>, <style> and the on*, srcdoc, srcset attributes substitutions are forbidden, except {{json}}
+//     (in <script> and in attributes, not in <style>);
+//   - an attribute value must be quoted; substitutions in tag and attribute names are forbidden;
+//   - a substitution that fills a whole href, src, action etc. attribute is checked against a whitelist of schemes
+//     (http, https, mailto, relative); in such attributes the value cannot start with a substitution
+//     together with other text (otherwise the scheme cannot be checked);
+//   - {{#if}} and {{#each}} blocks must not change the HTML context (one branch opens a tag, the other does not);
+//   - the template and partials must end outside a tag, attribute, <script> and comment.
 
 export class TemplateError extends Error {
   constructor(message, { name, line } = {}) {
-    super(`${name ?? 'Шаблон'}${line ? `:${line}` : ''}: ${message}`);
+    super(`${name ?? 'Template'}${line ? `:${line}` : ''}: ${message}`);
     this.name = 'TemplateError';
     this.template = name;
     this.line = line;
@@ -35,38 +35,38 @@ export class TemplateError extends Error {
 }
 
 const MAX_SOURCE = 1024 * 1024;
-const MAX_DEPTH = 20; // вложенность частичных шаблонов
-const MAX_NESTING = 50; // вложенность блоков
+const MAX_DEPTH = 20; // partial nesting depth
+const MAX_NESTING = 50; // block nesting depth
 const RESERVED = new Set(['__proto__', 'constructor', 'prototype']);
 const SEGMENT = /^(?:[A-Za-z_][A-Za-z0-9_]*|\d+)$/;
 const URL_SCHEMES = new Set(['http', 'https', 'mailto']);
-// Атрибуты со ссылкой: подстановка на весь атрибут проверяется по схеме.
+// Link attributes: a substitution filling the whole attribute is checked against the scheme.
 const URL_ATTRS = new Set(['href', 'src', 'action', 'formaction', 'poster', 'data', 'cite', 'background', 'ping', 'xlink:href', 'manifest']);
-// Атрибуты, где любая подстановка небезопасна.
+// Attributes where any substitution is unsafe.
 const FORBIDDEN_ATTRS = new Set(['srcdoc', 'srcset', 'imagesrcset', 'style']);
 const BANNED_TEXT = /<!--?>|<!--->|--!>|<\s*(?:noscript|xmp|iframe|noembed|noframes|plaintext)\b/i;
 const RAW_MODES = new Set(['script', 'style']);
 const SAFE_URL_START = /^(?:\/|#|\?|\.\.?\/|https?:\/\/|mailto:)/i;
 
 // ---------------------------------------------------------------------------------------------
-// Экранирование
+// Escaping
 // ---------------------------------------------------------------------------------------------
 
 const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => HTML_ESCAPES[c]);
 
-// U+2028 и U+2029 собираются из кодов: сырой символ в исходнике ломает регулярное выражение.
+// U+2028 and U+2029 are built from char codes: a raw character in the source breaks the regular expression.
 const JSON_UNSAFE = new RegExp('[<>&\'`$' + String.fromCharCode(0x2028, 0x2029) + ']', 'g');
-/** JSON для вставки в <script> и атрибуты: < > & и разделители строк записываются \uXXXX. */
+/** JSON for insertion into <script> and attributes: < > & and line separators are written as \uXXXX. */
 export function jsonForScript(value) {
   const json = JSON.stringify(value) ?? 'null';
   return json.replace(JSON_UNSAFE, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 }
 
 /**
- * Проверка ссылки по белому списку схем. Браузер выбрасывает табы и переводы строк внутри URL
- * и обрезает управляющие символы по краям, поэтому проверяем уже очищенную строку.
- * Допустимо: http, https, mailto и относительные ссылки. Иначе возвращается «#».
+ * Checking a link against a whitelist of schemes. The browser drops tabs and line breaks inside a URL
+ * and trims control characters at the edges, so we check the already cleaned string.
+ * Allowed: http, https, mailto and relative links. Otherwise "#" is returned.
  */
 export function sanitizeUrl(value) {
   const cleaned = String(value).replace(/[\t\n\r]/g, '').replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '');
@@ -76,14 +76,14 @@ export function sanitizeUrl(value) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Отслеживание HTML-контекста при разборе шаблона
+// Tracking the HTML context while parsing the template
 // ---------------------------------------------------------------------------------------------
 
 const commonPrefix = (a, b) => { let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i += 1; return a.slice(0, i); };
 const isSpace = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\f';
 const isLetter = (c) => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
 
-/** Небольшой конечный автомат HTML: знает, где мы (текст, тег, значение атрибута, script, style). */
+/** A small HTML state machine: knows where we are (text, tag, attribute value, script, style). */
 class HtmlTracker {
   constructor() {
     this.s = { mode: 'data', tag: '', raw: '', attr: '', quote: '', prefix: '', frozen: false, buf: '' };
@@ -92,11 +92,11 @@ class HtmlTracker {
   snapshot() { return { ...this.s }; }
   restore(snap) { this.s = { ...snap }; }
   key() { const { mode, tag, raw, attr, quote } = this.s; return `${mode}|${tag}|${raw}|${attr}|${quote}`; }
-  /** После подстановки начало значения атрибута больше не известно. */
+  /** After a substitution the start of the attribute value is no longer known. */
   bump() { this.s.frozen = true; }
   addPrefix(c) { if (!this.s.frozen && this.s.prefix.length < 64) this.s.prefix += c; }
 
-  /** Где находится позиция: text, script, style, attr (quote непустая для значения в кавычках) или tag. */
+  /** Where the position is: text, script, style, attr (quote is non-empty for a quoted value) or tag. */
   position() {
     const { mode, raw, attr, quote, prefix, frozen, tag } = this.s;
     if (mode === 'data' || mode === 'comment') return { kind: 'text' };
@@ -159,7 +159,7 @@ class HtmlTracker {
           if (isSpace(c)) { s.mode = 'beforeattr'; s.attr = ''; } else if (c === '>') this.#endStartTag(); else this.addPrefix(c);
           break;
         case 'raw': {
-          // Ищем «</script» или «</style» (без учёта регистра) и закрывающий символ.
+          // Look for "</script" or "</style" (case-insensitive) and the closing character.
           const end = '</' + s.raw;
           if (c === '<') s.buf = '<';
           else if (s.buf) {
@@ -186,7 +186,7 @@ class HtmlTracker {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Разбор мустачей и путей
+// Parsing mustaches and paths
 // ---------------------------------------------------------------------------------------------
 
 function tokenize(source, name) {
@@ -202,7 +202,7 @@ function tokenize(source, name) {
     const start = open + (triple ? 3 : 2);
     const closer = triple ? '}}}' : '}}';
     const close = source.indexOf(closer, start);
-    if (close < 0) throw new TemplateError('не закрыта подстановка «{{»', { name, line });
+    if (close < 0) throw new TemplateError('unclosed substitution "{{"', { name, line });
     const inner = source.slice(start, close);
     tokens.push({ type: 'tag', triple, inner: inner.trim(), line });
     countLines(inner);
@@ -211,19 +211,19 @@ function tokenize(source, name) {
   return tokens;
 }
 
-/** Путь: this, this.a, @root.a.b, @index, @first, @last, a.b.0 */
+/** Path: this, this.a, @root.a.b, @index, @first, @last, a.b.0 */
 function parsePath(text, ctx) {
   const parts = text.split('.');
   const head = parts[0];
   let root;
   let segs;
   if (head === 'this') { root = 'this'; segs = parts.slice(1); } else if (head === '@root') { root = 'root'; segs = parts.slice(1); } else if (head === '@index' || head === '@first' || head === '@last') {
-    if (parts.length > 1) throw new TemplateError(`у ${head} не бывает вложенных полей`, ctx);
+    if (parts.length > 1) throw new TemplateError(`${head} cannot have nested fields`, ctx);
     return { root: head.slice(1), segs: [], text };
   } else { root = 'this'; segs = parts; }
   for (const seg of segs) {
-    if (!SEGMENT.test(seg)) throw new TemplateError(`недопустимое имя «${seg.slice(0, 40)}» в «${text.slice(0, 60)}»`, ctx);
-    if (RESERVED.has(seg)) throw new TemplateError(`имя «${seg}» запрещено`, ctx);
+    if (!SEGMENT.test(seg)) throw new TemplateError(`invalid name "${seg.slice(0, 40)}" in "${text.slice(0, 60)}"`, ctx);
+    if (RESERVED.has(seg)) throw new TemplateError(`name "${seg}" is forbidden`, ctx);
   }
   return { root, segs, text };
 }
@@ -231,15 +231,15 @@ function parsePath(text, ctx) {
 const STRING_ARG = /^(?:'([^'\\]*)'|"([^"\\]*)")$/;
 function parseStringArg(text, ctx) {
   const m = STRING_ARG.exec(text);
-  if (!m) throw new TemplateError(`ожидалась строка в кавычках, получено «${text.slice(0, 40)}»`, ctx);
+  if (!m) throw new TemplateError(`expected a quoted string, got "${text.slice(0, 40)}"`, ctx);
   return m[1] ?? m[2];
 }
 
-/** Аргументы {{t 'key' a=b c='x' n=3}} -> { key, params }. */
+/** Arguments {{t 'key' a=b c='x' n=3}} -> { key, params }. */
 function parseTranslation(inner, ctx) {
   const rest = inner.slice(1).trim();
   const m = /^('[^'\\]*'|"[^"\\]*")\s*(.*)$/s.exec(rest);
-  if (!m) throw new TemplateError('после t нужен ключ перевода в кавычках', ctx);
+  if (!m) throw new TemplateError('t must be followed by a quoted translation key', ctx);
   const key = parseStringArg(m[1], ctx);
   const params = [];
   const argRe = /([A-Za-z_][A-Za-z0-9_]*)=('[^'\\]*'|"[^"\\]*"|-?\d+(?:\.\d+)?|[^\s]+)/y;
@@ -249,9 +249,9 @@ function parseTranslation(inner, ctx) {
     if (/\s/.test(tail[pos])) { pos += 1; continue; }
     argRe.lastIndex = pos;
     const am = argRe.exec(tail);
-    if (!am) throw new TemplateError(`не разобрать параметр перевода «${tail.slice(pos, pos + 30)}»`, ctx);
+    if (!am) throw new TemplateError(`cannot parse translation parameter "${tail.slice(pos, pos + 30)}"`, ctx);
     const [, pname, raw] = am;
-    if (RESERVED.has(pname)) throw new TemplateError(`имя параметра «${pname}» запрещено`, ctx);
+    if (RESERVED.has(pname)) throw new TemplateError(`parameter name "${pname}" is forbidden`, ctx);
     let param;
     if (STRING_ARG.test(raw)) param = { name: pname, literal: parseStringArg(raw, ctx) };
     else if (/^-?\d+(?:\.\d+)?$/.test(raw)) param = { name: pname, literal: Number(raw) };
@@ -263,7 +263,7 @@ function parseTranslation(inner, ctx) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Исполнение
+// Execution
 // ---------------------------------------------------------------------------------------------
 
 const getOwn = (obj, key) => (obj !== null && typeof obj === 'object' && Object.hasOwn(obj, key) ? obj[key] : undefined);
@@ -283,7 +283,7 @@ function lookup(frame, path) {
 }
 
 const truthy = (v) => (Array.isArray(v) ? v.length > 0 : !!v);
-/** Примитивы выводятся как есть, объекты, массивы и функции дают пустую строку. */
+/** Primitives are output as is; objects, arrays and functions give an empty string. */
 const toText = (v) => (typeof v === 'string' ? v : ['number', 'bigint', 'boolean'].includes(typeof v) ? String(v) : '');
 
 function emit(text, mode) {
@@ -327,7 +327,7 @@ function buildNode(node) {
       return (f, e, out) => {
         const list = lookup(f, node.path);
         if (!list && list !== 0 || list === 0 || list === '') return elseFn(f, e, out);
-        if (!Array.isArray(list)) throw new TemplateError(`{{#each ${node.path.text}}}: нужен массив`, { name: node.name, line: node.line });
+        if (!Array.isArray(list)) throw new TemplateError(`{{#each ${node.path.text}}}: an array is required`, { name: node.name, line: node.line });
         if (!list.length) return elseFn(f, e, out);
         list.forEach((item, index) => {
           body({ ctx: item, root: f.root, loop: { index, first: index === 0, last: index === list.length - 1 } }, e, out);
@@ -335,34 +335,34 @@ function buildNode(node) {
         return undefined;
       };
     }
-    default: throw new Error(`неизвестный узел ${node.type}`);
+    default: throw new Error(`unknown node ${node.type}`);
   }
 }
 
 // ---------------------------------------------------------------------------------------------
-// Компиляция
+// Compilation
 // ---------------------------------------------------------------------------------------------
 
 const BLOCKS = { '#if': 'if', '#unless': 'unless', '#each': 'each' };
 
 /**
- * Компилирует шаблон. options:
- *   name: имя для сообщений об ошибках;
- *   resolvePartial(name) -> Promise<{ id, source }>: поиск частичного шаблона (id для защиты от циклов);
- *   id, stack, depth: служебные (рекурсия по частичным шаблонам).
- * Возвращает { render(ctx, env) -> string, layout: имя каркаса или null }.
- * env: { t(key, params), content (для {{@content}}), head (HTML для {{head}}) }.
+ * Compiles a template. options:
+ *   name: name for error messages;
+ *   resolvePartial(name) -> Promise<{ id, source }>: partial lookup (id is for cycle protection);
+ *   id, stack, depth: internal (recursion over partials).
+ * Returns { render(ctx, env) -> string, layout: layout name or null }.
+ * env: { t(key, params), content (for {{@content}}), head (HTML for {{head}}) }.
  */
-export async function compileTemplate(source, { name = 'шаблон', resolvePartial, id = name, stack = [], depth = 0, memo = new Map() } = {}) {
-  if (typeof source !== 'string' || source.length > MAX_SOURCE) throw new TemplateError('шаблон не строка или больше 1 МБ', { name });
-  if (depth > MAX_DEPTH) throw new TemplateError('слишком глубокая вложенность частичных шаблонов', { name });
+export async function compileTemplate(source, { name = 'template', resolvePartial, id = name, stack = [], depth = 0, memo = new Map() } = {}) {
+  if (typeof source !== 'string' || source.length > MAX_SOURCE) throw new TemplateError('template is not a string or is larger than 1 MB', { name });
+  if (depth > MAX_DEPTH) throw new TemplateError('partials are nested too deeply', { name });
   const tokens = tokenize(source, name);
   const tracker = new HtmlTracker();
   const root = { nodes: [] };
-  const open = []; // открытые блоки: { type, node, branch, startSnap, thenSnap, line }
+  const open = []; // open blocks: { type, node, branch, startSnap, thenSnap, line }
   let current = root.nodes;
   let layout = null;
-  let started = false; // встретилось ли что-то кроме пробелов (для {{layout}})
+  let started = false; // whether anything other than whitespace has been seen (for {{layout}})
 
   const at = (line) => ({ name, line });
   const sameState = (a, b) => `${a.mode}|${a.tag}|${a.raw}|${a.attr}|${a.quote}` === `${b.mode}|${b.tag}|${b.raw}|${b.attr}|${b.quote}`;
@@ -370,8 +370,8 @@ export async function compileTemplate(source, { name = 'шаблон', resolvePa
   for (let ti = 0; ti < tokens.length; ti++) {
     const tok = tokens[ti];
     if (tok.type === 'text') {
-      if (BANNED_TEXT.test(tok.value)) throw new TemplateError('недопустимая конструкция HTML (<!-->, --!>, noscript, xmp, iframe, noembed, noframes, plaintext): автомат контекста расходится с браузером', at(tok.line));
-      if ((RAW_MODES.has(tracker.s.raw) && tok.value.includes('<!--')) || /<(?:script|style)\b[^>]*>[^]*<!--/i.test(tok.value)) throw new TemplateError('<!-- внутри <script> и <style> запрещён', at(tok.line));
+      if (BANNED_TEXT.test(tok.value)) throw new TemplateError('unsupported HTML construct (<!-->, --!>, noscript, xmp, iframe, noembed, noframes, plaintext): the context state machine would diverge from the browser', at(tok.line));
+      if ((RAW_MODES.has(tracker.s.raw) && tok.value.includes('<!--')) || /<(?:script|style)\b[^>]*>[^]*<!--/i.test(tok.value)) throw new TemplateError('<!-- inside <script> and <style> is forbidden', at(tok.line));
       if (tok.value.trim()) started = true;
       tracker.feed(tok.value);
       current.push({ type: 'text', value: tok.value });
@@ -381,35 +381,35 @@ export async function compileTemplate(source, { name = 'шаблон', resolvePa
     const inner = tok.inner;
     const pos = tracker.position();
 
-    /** Проверка места подстановки. kind: value | json | structural. Возвращает режим вывода. */
+    /** Checking where the substitution sits. kind: value | json | structural. Returns the output mode. */
     const place = (kind, { triple = false } = {}) => {
       if (pos.kind === 'text') return 'html';
-      if (pos.kind === 'tag') throw new TemplateError('подстановка внутри тега вне значения атрибута запрещена (значение атрибута должно быть в кавычках)', ctx);
+      if (pos.kind === 'tag') throw new TemplateError('a substitution inside a tag outside an attribute value is forbidden (an attribute value must be quoted)', ctx);
       if (pos.kind === 'script') {
         if (kind === 'json') return 'html';
-        throw new TemplateError('в <script> разрешена только {{json ...}}', ctx);
+        throw new TemplateError('only {{json ...}} is allowed in <script>', ctx);
       }
-      if (pos.kind === 'style') throw new TemplateError('в <style> подстановки запрещены', ctx);
-      // значение атрибута
-      if (kind === 'structural') throw new TemplateError('частичные шаблоны, {{@content}} и {{head}} нельзя вставлять в атрибут', ctx);
-      if (!pos.quote) throw new TemplateError('значение атрибута должно быть в кавычках', ctx);
-      if (pos.tag === 'meta' && pos.attr === 'content') throw new TemplateError('в <meta content> подстановки запрещены (refresh даёт открытый редирект)', ctx);
-      if (FORBIDDEN_ATTRS.has(pos.attr)) throw new TemplateError(`в атрибут ${pos.attr} подстановки запрещены`, ctx);
+      if (pos.kind === 'style') throw new TemplateError('substitutions are forbidden in <style>', ctx);
+      // attribute value
+      if (kind === 'structural') throw new TemplateError('partials, {{@content}} and {{head}} cannot be inserted into an attribute', ctx);
+      if (!pos.quote) throw new TemplateError('an attribute value must be quoted', ctx);
+      if (pos.tag === 'meta' && pos.attr === 'content') throw new TemplateError('substitutions are forbidden in <meta content> (refresh gives an open redirect)', ctx);
+      if (FORBIDDEN_ATTRS.has(pos.attr)) throw new TemplateError(`substitutions are forbidden in the ${pos.attr} attribute`, ctx);
       if (kind === 'json') return 'html';
-      if (pos.attr.startsWith('on')) throw new TemplateError(`в атрибут ${pos.attr} разрешена только {{json ...}}`, ctx);
+      if (pos.attr.startsWith('on')) throw new TemplateError(`only {{json ...}} is allowed in the ${pos.attr} attribute`, ctx);
       if (URL_ATTRS.has(pos.attr)) {
         if ((pos.tag === 'script' && pos.attr === 'src') || (pos.tag === 'base' && pos.attr === 'href') || (pos.tag === 'link' && pos.attr === 'href') || (pos.tag === 'object' && pos.attr === 'data') || pos.tag === 'embed') {
-          throw new TemplateError(`в <${pos.tag} ${pos.attr}> подстановки запрещены (данные не должны управлять загрузкой кода или стилей)`, ctx);
+          throw new TemplateError(`in <${pos.tag} ${pos.attr}> substitutions are forbidden (data must not control loading of code or styles)`, ctx);
         }
         if (!pos.frozen) {
           if (pos.prefix === '') {
             const next = tokens[ti + 1];
             const whole = next && next.type === 'text' && next.value.startsWith(pos.quote);
-            if (!whole) throw new TemplateError(`значение атрибута ${pos.attr} не может начинаться с подстановки вместе с другим текстом: схему ссылки не проверить`, ctx);
+            if (!whole) throw new TemplateError(`the value of attribute ${pos.attr} cannot start with a substitution together with other text: the link scheme cannot be checked`, ctx);
             return triple ? 'raw' : 'url';
           }
           if (!SAFE_URL_START.test(pos.prefix.replace(/^[\x00-\x20]+/, ''))) {
-            throw new TemplateError(`значение атрибута ${pos.attr} перед подстановкой должно начинаться с /, #, ?, ./, ../, http://, https:// или mailto:`, ctx);
+            throw new TemplateError(`the value of attribute ${pos.attr} must start with /, #, ?, ./, ../, http://, https:// or mailto: before the substitution`, ctx);
           }
         }
         if (triple) return 'raw';
@@ -420,10 +420,10 @@ export async function compileTemplate(source, { name = 'шаблон', resolvePa
     const afterOutput = () => { if (pos.kind === 'attr') tracker.bump(); };
     const push = (node) => { current.push(node); started = true; };
 
-    // --- комментарий
+    // --- comment
     if (!tok.triple && inner.startsWith('!')) continue;
 
-    // --- сырой вывод
+    // --- raw output
     if (tok.triple) {
       place('value', { triple: true });
       push({ type: 'out', path: parsePath(inner, ctx), mode: 'raw' });
@@ -431,10 +431,10 @@ export async function compileTemplate(source, { name = 'шаблон', resolvePa
       continue;
     }
 
-    // --- блоки
+    // --- blocks
     const blockMatch = /^(#if|#unless|#each)\s+(\S+)$/.exec(inner);
     if (blockMatch) {
-      if (open.length >= MAX_NESTING) throw new TemplateError('слишком глубокая вложенность блоков', ctx);
+      if (open.length >= MAX_NESTING) throw new TemplateError('blocks are nested too deeply', ctx);
       const type = BLOCKS[blockMatch[1]];
       const node = { type, path: parsePath(blockMatch[2], ctx), name, line: tok.line, then: [], else: [], body: [] };
       push(node);
@@ -444,7 +444,7 @@ export async function compileTemplate(source, { name = 'шаблон', resolvePa
     }
     if (inner === 'else') {
       const b = open[open.length - 1];
-      if (!b || b.branch === 'else') throw new TemplateError('{{else}} вне блока или повторный {{else}}', ctx);
+      if (!b || b.branch === 'else') throw new TemplateError('{{else}} outside a block or a repeated {{else}}', ctx);
       b.branch = 'else';
       b.thenSnap = tracker.snapshot();
       tracker.restore(b.startSnap);
@@ -454,14 +454,14 @@ export async function compileTemplate(source, { name = 'шаблон', resolvePa
     const closeMatch = /^\/(if|unless|each)$/.exec(inner);
     if (closeMatch) {
       const b = open.pop();
-      if (!b || b.type !== closeMatch[1]) throw new TemplateError(`лишний или неверный {{/${closeMatch[1]}}}`, ctx);
+      if (!b || b.type !== closeMatch[1]) throw new TemplateError(`unexpected or mismatched {{/${closeMatch[1]}}}`, ctx);
       const endSnap = tracker.snapshot();
-      const mainEnd = b.branch === 'else' ? b.thenSnap : endSnap; // состояние в конце первой ветки
-      const elseEnd = b.branch === 'else' ? endSnap : b.startSnap; // без {{else}} вторая ветка пуста
+      const mainEnd = b.branch === 'else' ? b.thenSnap : endSnap; // state at the end of the first branch
+      const elseEnd = b.branch === 'else' ? endSnap : b.startSnap; // without {{else}} the second branch is empty
       if (b.type === 'each') {
-        if (!sameState(mainEnd, b.startSnap) || !sameState(elseEnd, b.startSnap)) throw new TemplateError('тело {{#each}} не должно менять HTML-контекст (открывать или закрывать тег, атрибут, <script>)', ctx);
+        if (!sameState(mainEnd, b.startSnap) || !sameState(elseEnd, b.startSnap)) throw new TemplateError('the {{#each}} body must not change the HTML context (open or close a tag, attribute, <script>)', ctx);
       } else if (!sameState(mainEnd, elseEnd)) {
-        throw new TemplateError(`ветки {{#${b.type}}} по-разному меняют HTML-контекст (открывают или закрывают тег, атрибут, <script>)`, ctx);
+        throw new TemplateError(`the branches of {{#${b.type}}} change the HTML context differently (open or close a tag, attribute, <script>)`, ctx);
       }
       tracker.restore(mainEnd);
       tracker.s.prefix = commonPrefix(mainEnd.prefix, elseEnd.prefix);
@@ -470,34 +470,34 @@ export async function compileTemplate(source, { name = 'шаблон', resolvePa
       continue;
     }
 
-    // --- каркас
+    // --- layout
     const layoutMatch = /^layout\s+(\S.*)$/.exec(inner);
     if (layoutMatch) {
-      if (started || open.length || layout) throw new TemplateError('{{layout}} допустим только один раз, в самом начале шаблона', ctx);
+      if (started || open.length || layout) throw new TemplateError('{{layout}} is allowed only once, at the very start of the template', ctx);
       layout = parseStringArg(layoutMatch[1].trim(), ctx);
       continue;
     }
 
-    // --- частичный шаблон
+    // --- partial
     const partialMatch = /^>\s*(\S+)$/.exec(inner);
     if (partialMatch) {
       place('structural');
-      if (!resolvePartial) throw new TemplateError('частичные шаблоны здесь не поддерживаются', ctx);
+      if (!resolvePartial) throw new TemplateError('partials are not supported here', ctx);
       const partialName = partialMatch[1];
       let resolved;
-      try { resolved = await resolvePartial(partialName); } catch (err) { throw new TemplateError(`частичный шаблон «${partialName}»: ${err.message}`, ctx); }
-      if (stack.includes(resolved.id) || resolved.id === id) throw new TemplateError(`частичный шаблон «${partialName}» включает сам себя`, ctx);
+      try { resolved = await resolvePartial(partialName); } catch (err) { throw new TemplateError(`partial "${partialName}": ${err.message}`, ctx); }
+      if (stack.includes(resolved.id) || resolved.id === id) throw new TemplateError(`partial "${partialName}" includes itself`, ctx);
       let compiled = memo.get(resolved.id);
       if (!compiled) {
         compiled = await compileTemplate(resolved.source, { name: `${partialName}`, resolvePartial, id: resolved.id, stack: [...stack, id], depth: depth + 1, memo });
         memo.set(resolved.id, compiled);
       }
-      if (compiled.layout) throw new TemplateError(`в частичном шаблоне «${partialName}» нельзя использовать {{layout}}`, ctx);
+      if (compiled.layout) throw new TemplateError(`{{layout}} cannot be used in partial "${partialName}"`, ctx);
       push({ type: 'partial', render: compiled.run });
       continue;
     }
 
-    // --- служебные подстановки
+    // --- special substitutions
     if (inner === '@content') { place('structural'); push({ type: 'content' }); continue; }
     if (inner === 'head') { place('structural'); push({ type: 'head' }); continue; }
 
@@ -510,7 +510,7 @@ export async function compileTemplate(source, { name = 'шаблон', resolvePa
       continue;
     }
 
-    // --- перевод
+    // --- translation
     if (/^t\s/.test(inner)) {
       const mode = place('value');
       const { key, params } = parseTranslation(inner, ctx);
@@ -519,7 +519,7 @@ export async function compileTemplate(source, { name = 'шаблон', resolvePa
       continue;
     }
 
-    // --- обычная подстановка
+    // --- ordinary substitution
     if (/^[@A-Za-z_0-9][@A-Za-z_0-9.]*$/.test(inner)) {
       const mode = place('value');
       push({ type: 'out', path: parsePath(inner, ctx), mode });
@@ -527,11 +527,11 @@ export async function compileTemplate(source, { name = 'шаблон', resolvePa
       continue;
     }
 
-    throw new TemplateError(`не разобрать «{{${inner.slice(0, 40)}}}»`, ctx);
+    throw new TemplateError(`cannot parse "{{${inner.slice(0, 40)}}}"`, ctx);
   }
 
-  if (open.length) throw new TemplateError(`не закрыт блок {{#${open[open.length - 1].type}}}`, at(open[open.length - 1].line));
-  if (tracker.s.mode !== 'data') throw new TemplateError('шаблон заканчивается внутри тега, атрибута, <script>, <style> или комментария', { name });
+  if (open.length) throw new TemplateError(`unclosed block {{#${open[open.length - 1].type}}}`, at(open[open.length - 1].line));
+  if (tracker.s.mode !== 'data') throw new TemplateError('the template ends inside a tag, attribute, <script>, <style> or comment', { name });
 
   const run = buildNodes(root.nodes);
   return {

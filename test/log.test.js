@@ -7,34 +7,34 @@ import { createLogger, formatLine } from '../core/log.js';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'nbs-log-'));
 
-test('formatLine: одна строка, переводы строк экранированы, Error сериализуется', () => {
+test('formatLine: one line, newlines are escaped, Error is serialized', () => {
   const d = new Date('2026-01-02T03:04:05.000Z');
   const line = formatLine(d, 'info', 'a\nb\r2026 ERROR fake', { err: new Error('boom'), n: 1 });
   assert.equal(line.includes('\n'), false);
   assert.match(line, /^2026-01-02T03:04:05.000Z INFO  a\\x0ab\\x0d2026 ERROR fake \{/);
   assert.match(line, /"message":"boom"/);
   const circular = {}; circular.self = circular;
-  assert.match(formatLine(d, 'warn', 'x', circular), /не сериализуется/);
+  assert.match(formatLine(d, 'warn', 'x', circular), /not serializable/);
 });
 
-test('файл по дням, уровень, создание папки, close дописывает очередь', async () => {
-  const dir = join(tmp(), 'logs'); // папки ещё нет
+test('file per day, level, folder creation, close flushes the queue', async () => {
+  const dir = join(tmp(), 'logs'); // the folder does not exist yet
   let now = new Date(2026, 0, 2, 10);
   const log = createLogger({ dir, level: 'info', console: false, now: () => now });
-  log.debug('скрыто');
-  log.info('первая');
+  log.debug('hidden');
+  log.info('first');
   now = new Date(2026, 0, 3, 10);
-  log.warn('вторая', { a: 1 });
+  log.warn('second', { a: 1 });
   await log.close();
   assert.deepEqual(readdirSync(dir).sort(), ['2026-01-02.log', '2026-01-03.log']);
   const d1 = readFileSync(join(dir, '2026-01-02.log'), 'utf8');
-  assert.match(d1, /INFO  первая\n$/);
-  assert.doesNotMatch(d1, /скрыто/);
-  assert.match(readFileSync(join(dir, '2026-01-03.log'), 'utf8'), /WARN  вторая \{"a":1\}\n$/);
+  assert.match(d1, /INFO  first\n$/);
+  assert.doesNotMatch(d1, /hidden/);
+  assert.match(readFileSync(join(dir, '2026-01-03.log'), 'utf8'), /WARN  second \{"a":1\}\n$/);
   rmSync(join(dir, '..'), { recursive: true, force: true });
 });
 
-test('cleanup: удаляет логи старше keepDays, чужие файлы не трогает', async () => {
+test('cleanup: deletes logs older than keepDays, does not touch foreign files', async () => {
   const dir = tmp();
   for (const n of ['2026-01-01.log', '2026-01-20.log', '2026-02-01.log', 'notes.txt', '2026-01-01.log.bak']) writeFileSync(join(dir, n), 'x');
   const log = createLogger({ dir, keepDays: 14, console: false, now: () => new Date(2026, 1, 1, 12) });
@@ -44,17 +44,17 @@ test('cleanup: удаляет логи старше keepDays, чужие фай�
   rmSync(dir, { recursive: true, force: true });
 });
 
-test('после close запись игнорируется; без dir файлов нет', async () => {
+test('after close writing is ignored; without dir there are no files', async () => {
   const dir = tmp();
   const log = createLogger({ dir, console: false, now: () => new Date(2026, 0, 2) });
   await log.close();
-  log.info('поздно');
+  log.info('too late');
   assert.equal(existsSync(join(dir, '2026-01-02.log')), false);
-  createLogger({ console: false }).info('в никуда');
+  createLogger({ console: false }).info('into nowhere');
   rmSync(dir, { recursive: true, force: true });
 });
 
-test('formatLine: управляющие символы, NEL и разделители строк экранируются, в meta тоже', () => {
+test('formatLine: control characters, NEL and line separators are escaped, in meta too', () => {
   const d = new Date(0);
   const bad = 'a\x1b[31m\x85b' + String.fromCharCode(0x2028) + 'c';
   const line = formatLine(d, 'info', bad, { k: 'x' + String.fromCharCode(0x2029) });
@@ -64,40 +64,40 @@ test('formatLine: управляющие символы, NEL и разделит
   assert.match(line, /x\\u2029/);
 });
 
-test('запись во время close() не принимается, принятые до него записываются', async () => {
+test('a write during close() is not accepted, writes accepted before it are flushed', async () => {
   const dir = tmp();
   const log = createLogger({ dir, console: false, now: () => new Date(2026, 0, 2) });
-  log.info('до');
+  log.info('before');
   const closing = log.close();
-  log.info('во время');
+  log.info('during');
   await closing;
   const text = readFileSync(join(dir, '2026-01-02.log'), 'utf8');
-  assert.match(text, /до\n/);
-  assert.doesNotMatch(text, /во время/);
+  assert.match(text, /before\n/);
+  assert.doesNotMatch(text, /during/);
   rmSync(dir, { recursive: true, force: true });
 });
 
-test('ошибка создания папки не роняет процесс и close не бросает', async () => {
+test('a folder creation error does not crash the process and close does not throw', async () => {
   const dir = tmp();
-  const file = join(dir, 'файл');
+  const file = join(dir, 'file');
   writeFileSync(file, 'x');
-  const log = createLogger({ dir: join(file, 'logs'), console: false }); // путь внутри файла
-  log.info('мимо');
+  const log = createLogger({ dir: join(file, 'logs'), console: false }); // a path inside a file
+  log.info('missed');
   await log.close();
   rmSync(dir, { recursive: true, force: true });
 });
 
-test('смена дня при незавершённой очереди: записи попадают в свои файлы', async () => {
+test('day change with an unfinished queue: records go to their own files', async () => {
   const dir = tmp();
   let day = 2;
   const log = createLogger({ dir, console: false, now: () => new Date(2026, 0, day) });
-  log.info('один');
+  log.info('one');
   day = 3;
-  log.info('два');
+  log.info('two');
   day = 4;
-  log.info('три');
+  log.info('three');
   await log.close();
-  for (const [d, word] of [['02', 'один'], ['03', 'два'], ['04', 'три']]) {
+  for (const [d, word] of [['02', 'one'], ['03', 'two'], ['04', 'three']]) {
     assert.match(readFileSync(join(dir, `2026-01-${d}.log`), 'utf8'), new RegExp(word));
   }
   rmSync(dir, { recursive: true, force: true });

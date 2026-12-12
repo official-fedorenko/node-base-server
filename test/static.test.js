@@ -19,14 +19,14 @@ before(async () => {
   writeFileSync(join(base, 'secret.txt'), 'outside');
   mkdirSync(join(base, 'outside'));
   writeFileSync(join(base, 'outside', 'secret.txt'), 'outside');
-  try { symlinkSync(join(base, 'secret.txt'), join(pub, 'link.txt')); symlinkOk = true; } catch { /* на Windows без прав симлинки недоступны */ }
-  try { symlinkSync(join(base, 'outside'), join(pub, 'jn'), 'junction'); junctionOk = true; } catch { /* пропускаем */ }
+  try { symlinkSync(join(base, 'secret.txt'), join(pub, 'link.txt')); symlinkOk = true; } catch { /* on Windows without privileges symlinks are unavailable */ }
+  try { symlinkSync(join(base, 'outside'), join(pub, 'jn'), 'junction'); junctionOk = true; } catch { /* skip */ }
   if (process.platform === 'win32') {
-    // Короткое имя 8.3 файла .env (если на диске включена их генерация).
+    // Short 8.3 name of the .env file (if their generation is enabled on the disk).
     try {
       const out = execFileSync('cmd', ['/c', 'dir', '/x', '/a:-d', pub], { encoding: 'utf8' });
       shortEnv = out.split(/\r?\n/).map((l) => l.match(/\s(\S+~\d)\s+\.env\s*$/)).find(Boolean)?.[1] ?? null;
-    } catch { /* нет cmd: пропускаем */ }
+    } catch { /* no cmd: skip */ }
   }
   const serve = createStatic(pub);
   server = http.createServer(async (req, res) => {
@@ -50,7 +50,7 @@ const get = (path, { method = 'GET', headers } = {}) => new Promise((resolve, re
   }).on('error', reject).end();
 });
 
-test('отдаёт файл с правильным типом и заголовками', async () => {
+test('serves a file with the right type and headers', async () => {
   const r = await get('/css/a.css');
   assert.equal(r.status, 200);
   assert.equal(r.body, 'body{}');
@@ -59,7 +59,7 @@ test('отдаёт файл с правильным типом и заголов
   assert.equal((await get('/a.unknownext')).headers['content-type'], 'application/octet-stream');
 });
 
-test('HEAD без тела, ETag и 304', async () => {
+test('HEAD without a body, ETag and 304', async () => {
   const h = await get('/css/a.css', { method: 'HEAD' });
   assert.equal(h.status, 200);
   assert.equal(h.body, '');
@@ -67,14 +67,14 @@ test('HEAD без тела, ETag и 304', async () => {
   assert.equal(r.status, 304);
 });
 
-test('не-GET и несуществующее: не обрабатывается', async () => {
+test('non-GET and nonexistent: not handled', async () => {
   assert.equal((await get('/css/a.css', { method: 'POST' })).status, 404);
   assert.equal((await get('/css/nope.css')).status, 404);
-  assert.equal((await get('/css')).status, 404); // каталог
+  assert.equal((await get('/css')).status, 404); // directory
   assert.equal((await get('/')).status, 404);
 });
 
-test('защита от выхода за пределы и опасных имён', async () => {
+test('protection against escaping the folder and dangerous names', async () => {
   const bad = [
     '/../secret.txt', '/css/../../secret.txt', '/%2e%2e/secret.txt', '/%2e%2e%2fsecret.txt',
     '/..%5csecret.txt', '/css%5c..%5c..%5csecret.txt', '/a%00.css', '/.env', '/css/.%2e/x',
@@ -84,29 +84,29 @@ test('защита от выхода за пределы и опасных им�
   for (const p of bad) assert.equal((await get(p)).status, 404, p);
 });
 
-test('символьная ссылка наружу не отдаётся', async (t) => {
-  if (!symlinkOk) return t.skip('нет прав на symlink');
+test('a symbolic link pointing outside is not served', async (t) => {
+  if (!symlinkOk) return t.skip('no permission for symlink');
   assert.equal((await get('/link.txt')).status, 404);
 });
 
-test('junction наружу не отдаётся', async (t) => {
-  if (!junctionOk) return t.skip('junction недоступен');
+test('a junction pointing outside is not served', async (t) => {
+  if (!junctionOk) return t.skip('junction unavailable');
   assert.equal((await get('/jn/secret.txt')).status, 404);
 });
 
-test('короткое имя 8.3 не обходит запрет на скрытые файлы', async (t) => {
-  if (!shortEnv) return t.skip('короткие имена на этом диске выключены');
+test('a short 8.3 name does not bypass the ban on hidden files', async (t) => {
+  if (!shortEnv) return t.skip('short names are disabled on this disk');
   assert.equal((await get('/' + shortEnv)).status, 404);
 });
 
-test('segmentsAllowed: проверка реального пути', () => {
+test('segmentsAllowed: checking the real path', () => {
   assert.equal(segmentsAllowed(['css', 'a.css']), true);
   assert.equal(segmentsAllowed(['.env']), false);
   assert.equal(segmentsAllowed(['x', 'CON .txt']), false);
   assert.equal(segmentsAllowed(['CONIN$']), false);
 });
 
-test('регистр, чужой ETag, HEAD на отсутствующем, обрыв клиента', async () => {
+test('case, foreign ETag, HEAD on a missing file, client disconnect', async () => {
   if (process.platform === 'win32') assert.equal((await get('/CSS/A.CSS')).status, 200);
   assert.equal((await get('/css/a.css', { headers: { 'If-None-Match': 'W/"zzz"' } })).status, 200);
   assert.equal((await get('/nope', { method: 'HEAD' })).status, 404);
@@ -117,10 +117,10 @@ test('регистр, чужой ETag, HEAD на отсутствующем, о�
     req.destroy();
     setTimeout(resolve, 50);
   });
-  assert.equal((await get('/css/a.css')).status, 200); // сервер жив
+  assert.equal((await get('/css/a.css')).status, 200); // the server is alive
 });
 
-test('safeSegments: единичные случаи', () => {
+test('safeSegments: individual cases', () => {
   assert.deepEqual(safeSegments('/a/b.css'), ['a', 'b.css']);
   assert.equal(safeSegments('/a/../b'), null);
   assert.equal(safeSegments('a'), null);

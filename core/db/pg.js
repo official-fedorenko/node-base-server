@@ -1,17 +1,17 @@
-// Адаптер Postgres (пакет pg ставится только если выбран Postgres). Интерфейс тот же, что у SQLite:
-// run, get, all, exec, tx, close. SQL диалектный: плейсхолдеры $1, $2 (адаптер ничего не переписывает).
+// Postgres adapter (the pg package is installed only if Postgres is chosen). Same interface as SQLite:
+// run, get, all, exec, tx, close. SQL is dialect-specific: placeholders $1, $2 (the adapter rewrites nothing).
 //
-// Особенности:
-// - BIGINT и NUMERIC приходят строками (так отдаёт pg): приводите к Number там, где это безопасно;
-// - run().lastId берётся из RETURNING id, если он есть в запросе, иначе null;
-// - обрыв простаивающего соединения не должен ронять процесс: ошибка пула логируется;
-// - внутри db.tx пользуйтесь только объектом tx: вызов db.run/get/all внутри tx берёт другое соединение
-//   из пула и выполняется вне транзакции (в SQLite это ошибка). При 10 и больше одновременных tx,
-//   которые внутри ждут db.*, пул встанет в взаимную блокировку.
+// Notes:
+// - BIGINT and NUMERIC arrive as strings (that is how pg returns them): convert to Number where it is safe;
+// - run().lastId is taken from RETURNING id if the query has it, otherwise null;
+// - a dropped idle connection must not crash the process: the pool error is logged;
+// - inside db.tx use only the tx object: calling db.run/get/all inside tx takes another connection
+//   from the pool and runs outside the transaction (in SQLite that is an error). With 10 or more concurrent
+//   tx that wait on db.* inside, the pool will deadlock.
 
 const MAX_POOL = 10;
 
-/** Строка подключения без пароля (для сообщений и логов). */
+/** Connection string without the password (for messages and logs). */
 export function redactUrl(url) {
   try {
     const u = new URL(url);
@@ -23,10 +23,10 @@ export function redactUrl(url) {
 
 const toParams = (params) => {
   if (params === undefined) return [];
-  if (!Array.isArray(params)) throw new TypeError('Параметры запроса должны быть массивом');
+  if (!Array.isArray(params)) throw new TypeError('Query parameters must be an array');
   params.forEach((p, i) => {
     const ok = p === null || ['number', 'bigint', 'string', 'boolean'].includes(typeof p) || p instanceof Uint8Array || p instanceof Date;
-    if (!ok) throw new TypeError(`Параметр ${i + 1}: недопустимый тип ${p === undefined ? 'undefined' : typeof p} (объекты передавайте как JSON-строку)`);
+    if (!ok) throw new TypeError(`Parameter ${i + 1}: invalid type ${p === undefined ? 'undefined' : typeof p} (pass objects as a JSON string)`);
   });
   return params;
 };
@@ -40,26 +40,26 @@ async function loadPg(pgModule) {
     return mod.default ?? mod;
   } catch (err) {
     if (err.code === 'ERR_MODULE_NOT_FOUND' || err.code === 'MODULE_NOT_FOUND') {
-      throw new Error('Пакет pg не установлен: выполните node setup.js install (или npm install pg), если выбран Postgres');
+      throw new Error('The pg package is not installed: run node setup.js install (or npm install pg) if Postgres is chosen');
     }
     throw err;
   }
 }
 
-/** openPg(url, { log, pgModule, max }) -> db. pgModule нужен тестам (подмена пакета pg). */
+/** openPg(url, { log, pgModule, max }) -> db. pgModule is for tests (replaces the pg package). */
 export async function openPg(url, { log, pgModule, max = MAX_POOL } = {}) {
   const pg = await loadPg(pgModule);
   const pool = new pg.Pool({ connectionString: url, max, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 10_000, statement_timeout: 60_000 });
-  pool.on('error', (err) => log?.error(`Postgres: ошибка соединения в пуле: ${err.message}`));
+  pool.on('error', (err) => log?.error(`Postgres: connection error in the pool: ${err.message}`));
   try {
     await pool.query('SELECT 1');
   } catch (err) {
     await pool.end().catch(() => {});
-    throw new Error(`Не удалось подключиться к Postgres (${redactUrl(url)}): ${err.message}`);
+    throw new Error(`Could not connect to Postgres (${redactUrl(url)}): ${err.message}`);
   }
 
   let closed = false;
-  const live = () => { if (closed) throw new Error('База данных закрыта'); };
+  const live = () => { if (closed) throw new Error('Database is closed'); };
 
   const ops = (q) => ({
     async run(sql, params) {
@@ -69,7 +69,7 @@ export async function openPg(url, { log, pgModule, max = MAX_POOL } = {}) {
     },
     async get(sql, params) { return (await q.query(sql, toParams(params))).rows[0]; },
     async all(sql, params) { return (await q.query(sql, toParams(params))).rows; },
-    /** Несколько операторов за раз (миграции): без параметров pg использует простой протокол. */
+    /** Several statements at once (migrations): without parameters pg uses the simple protocol. */
     async exec(sql) { await q.query(sql); },
   });
 
@@ -81,15 +81,15 @@ export async function openPg(url, { log, pgModule, max = MAX_POOL } = {}) {
     all: async (s, p) => { live(); return base.all(s, p); },
     exec: async (s) => { live(); return base.exec(s); },
 
-    /** Транзакция на отдельном соединении пула: коммит при нормальном завершении, откат при исключении. */
+    /** Transaction on a dedicated pool connection: commit on normal completion, rollback on exception. */
     async tx(fn) {
       live();
       const client = await pool.connect();
       let finished = false;
       let broken = false;
-      const guard = () => { if (finished) throw new Error('Объект tx использован после завершения транзакции'); };
-      // Пока клиент занят транзакцией, пул его ошибки не ловит: без слушателя обрыв связи уронил бы процесс.
-      const onError = (err) => { broken = true; log?.error(`Postgres: ошибка соединения в транзакции: ${err.message}`); };
+      const guard = () => { if (finished) throw new Error('The tx object was used after the transaction finished'); };
+      // While the client is busy with a transaction the pool does not catch its errors: without a listener a dropped connection would crash the process.
+      const onError = (err) => { broken = true; log?.error(`Postgres: connection error in a transaction: ${err.message}`); };
       client.on('error', onError);
       const inner = ops(client);
       const tx = {
@@ -107,7 +107,7 @@ export async function openPg(url, { log, pgModule, max = MAX_POOL } = {}) {
         return result;
       } catch (err) {
         finished = true;
-        try { await client.query('ROLLBACK'); } catch { broken = true; } // соединение в неизвестном состоянии: не возвращаем в пул
+        try { await client.query('ROLLBACK'); } catch { broken = true; } // connection in an unknown state: do not return it to the pool
         throw err;
       } finally {
         client.off?.('error', onError);

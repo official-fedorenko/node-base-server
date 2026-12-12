@@ -15,8 +15,8 @@ npm-debug.log*
 .DS_Store
 Thumbs.db
 
-# Установленные внешние модули не коммитим (список и версии в modules.lock).
-# Собственный модуль проекта добавляется строкой !modules/<имя>/
+# Installed external modules are not committed (list and versions are in modules.lock).
+# A project's own module is added with the line !modules/<name>/
 modules/*
 !modules/auth/
 !modules/admin/

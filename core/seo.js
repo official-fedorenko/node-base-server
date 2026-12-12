@@ -2,8 +2,8 @@
 import { escapeHtml } from './template.js';
 import { localizedPath } from './lang.js';
 
-const MAX_URLS = 50_000; // лимит протокола sitemap
-const MAX_BYTES = 45 * 1024 * 1024; // запас до лимита 50 МБ
+const MAX_URLS = 50_000; // sitemap protocol limit
+const MAX_BYTES = 45 * 1024 * 1024; // margin below the 50 MB limit
 const PATH_RE = /^\/[^\s\\<>"'`]*$/;
 const PROVIDER_TIMEOUT_MS = 10_000;
 const LASTMOD_RE = /^\d{4}-\d{2}-\d{2}(?:T[0-9:.+Z-]+)?$/;
@@ -11,12 +11,12 @@ const LASTMOD_RE = /^\d{4}-\d{2}-\d{2}(?:T[0-9:.+Z-]+)?$/;
 const xmlEscape = escapeHtml;
 const absolute = (config, path) => config.siteUrl + path;
 
-/** Языки, на которых существует страница (по умолчанию все). */
+/** Languages the page exists in (all by default). */
 const pageLangs = (config, langs) => (langs ?? config.langs).filter((l) => config.langs.includes(l));
 
 /**
- * HTML для {{head}}: title, description, canonical и hreflang (для страниц с языковым префиксом).
- * page: { lang, path (без префикса), title, description, langs (необязательно: языки страницы), localized (false для lang:false) }
+ * HTML for {{head}}: title, description, canonical and hreflang (for pages with a language prefix).
+ * page: { lang, path (without the prefix), title, description, langs (optional: page languages), localized (false for lang:false) }
  */
 export function buildHead(config, page) {
   const parts = [];
@@ -38,17 +38,17 @@ export function buildHead(config, page) {
   return parts.join('\n');
 }
 
-/** Disallow только для путей, которые не должны даже сканироваться; закрытые разделы закрыты X-Robots-Tag. */
+/** Disallow only for paths that must not even be crawled; private sections are covered by X-Robots-Tag. */
 export function robotsTxt(config) {
   return `User-agent: *\nDisallow: /api/\n\nSitemap: ${absolute(config, '/sitemap.xml')}\n`;
 }
 
 function withTimeout(value, ms) {
   let timer;
-  return Promise.race([Promise.resolve(value), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('таймаут провайдера')), ms); })]).finally(() => clearTimeout(timer));
+  return Promise.race([Promise.resolve(value), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('provider timeout')), ms); })]).finally(() => clearTimeout(timer));
 }
 
-/** Записи sitemap из маршрутов с флагом public и провайдеров. Запись: { path, langs?, lastmod? }. */
+/** Sitemap entries from routes with the public flag and from providers. Entry: { path, langs?, lastmod? }. */
 export async function collectEntries(config, routes, providers, log) {
   const entries = routes
     .filter((r) => r.options.public)
@@ -57,13 +57,13 @@ export async function collectEntries(config, routes, providers, log) {
     try {
       const got = [];
       for (const e of (await withTimeout(provider(), PROVIDER_TIMEOUT_MS)) ?? []) {
-        if (!e || typeof e.path !== 'string' || !PATH_RE.test(e.path) || e.path.startsWith('//')) throw new Error(`недопустимый путь «${String(e?.path).slice(0, 60)}»`);
-        if (e.lastmod !== undefined && !LASTMOD_RE.test(e.lastmod)) throw new Error(`недопустимый lastmod «${String(e.lastmod).slice(0, 40)}»`);
+        if (!e || typeof e.path !== 'string' || !PATH_RE.test(e.path) || e.path.startsWith('//')) throw new Error(`invalid path "${String(e?.path).slice(0, 60)}"`);
+        if (e.lastmod !== undefined && !LASTMOD_RE.test(e.lastmod)) throw new Error(`invalid lastmod "${String(e.lastmod).slice(0, 40)}"`);
         got.push({ path: e.path.replace(/[^\x00-\x7f]+/g, encodeURIComponent), langs: e.langs, lastmod: e.lastmod });
       }
-      entries.push(...got); // запись провайдера принимается целиком или не принимается
+      entries.push(...got); // a provider's entries are accepted whole or not at all
     } catch (err) {
-      log?.error(`sitemap: провайдер пропущен: ${err.message}`);
+      log?.error(`sitemap: provider skipped: ${err.message}`);
     }
   }
   return entries;
@@ -86,8 +86,8 @@ const HEADER = '<?xml version="1.0" encoding="UTF-8"?>\n';
 const NS = 'xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml"';
 
 /**
- * Возвращает { files: [xml, ...], index: xml | null }. Если адресов больше 50 000 или файл больше лимита по размеру,
- * делается индекс sitemap.xml со списком /sitemap-1.xml, /sitemap-2.xml...
+ * Returns { files: [xml, ...], index: xml | null }. If there are more than 50,000 URLs or a file exceeds the size limit,
+ * a sitemap.xml index is made with the list /sitemap-1.xml, /sitemap-2.xml...
  */
 export function buildSitemaps(config, entries) {
   const chunks = [];

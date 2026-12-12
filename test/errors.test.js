@@ -12,7 +12,7 @@ function fakeRes() {
 }
 const req = (url = '/x', accept, method = 'GET') => ({ url, method, headers: accept ? { accept } : {} });
 
-test('wantsJson: /api/ и Accept', () => {
+test('wantsJson: /api/ and Accept', () => {
   assert.equal(wantsJson(req('/api/x')), true);
   assert.equal(wantsJson(req('/x', 'application/json')), true);
   assert.equal(wantsJson(req('/x', 'text/html,application/json')), false);
@@ -20,7 +20,7 @@ test('wantsJson: /api/ и Accept', () => {
   assert.equal(wantsJson(req('/x')), false);
 });
 
-test('sendError: JSON для API, noindex всегда', () => {
+test('sendError: JSON for the API, noindex always', () => {
   const res = fakeRes();
   sendError(req('/api/u'), res, new HttpError(404));
   assert.equal(res.status, 404);
@@ -30,23 +30,23 @@ test('sendError: JSON для API, noindex всегда', () => {
   assert.equal(res.headers['Content-Length'], Buffer.byteLength(res.body));
 });
 
-test('sendError: HTML экранирует текст, 5xx и чужие исключения не раскрываются', () => {
+test('sendError: HTML escapes the text, 5xx and foreign exceptions are not revealed', () => {
   const res = fakeRes();
   sendError(req(), res, new HttpError(400, '<script>x</script>'));
   assert.match(res.body, /&lt;script&gt;/);
   assert.doesNotMatch(res.body, /<script>/);
 
   const res2 = fakeRes();
-  sendError(req(), res2, new Error('пароль от БД: 123'));
+  sendError(req(), res2, new Error('database password: 123'));
   assert.equal(res2.status, 500);
-  assert.doesNotMatch(res2.body, /пароль/);
+  assert.doesNotMatch(res2.body, /password/);
 
   const res3 = fakeRes();
-  sendError(req('/api/x'), res3, new HttpError(503, 'внутреннее'));
-  assert.doesNotMatch(res3.body, /внутреннее/);
+  sendError(req('/api/x'), res3, new HttpError(503, 'internal'));
+  assert.doesNotMatch(res3.body, /internal/);
 });
 
-test('sendError: заголовки из ошибки (Allow), HEAD без тела, уже отправленные заголовки', () => {
+test('sendError: headers from the error (Allow), HEAD without a body, already-sent headers', () => {
   const res = fakeRes();
   sendError(req('/x', undefined, 'HEAD'), res, new HttpError(405, undefined, { headers: { Allow: 'GET, HEAD' } }));
   assert.equal(res.headers.Allow, 'GET, HEAD');
@@ -59,23 +59,23 @@ test('sendError: заголовки из ошибки (Allow), HEAD без те�
   assert.equal(sent.status, null);
 });
 
-test('sendError: 413 закрывает соединение', () => {
+test('sendError: 413 closes the connection', () => {
   const res = fakeRes();
   sendError(req(), res, new HttpError(413));
   assert.equal(res.headers.Connection, 'close');
 });
 
-test('HttpError: статус вне 400..599 запрещён', () => {
+test('HttpError: a status outside 400..599 is forbidden', () => {
   assert.throws(() => new HttpError(99), RangeError);
   assert.throws(() => new HttpError(200), RangeError);
   assert.throws(() => new HttpError(600), RangeError);
   assert.equal(new HttpError(599).status, 599);
 });
 
-test('sendError: 5xx с кастомным текстом показывает стандартный текст статуса; 408; pathname', () => {
+test('sendError: 5xx with a custom text shows the standard status text; 408; pathname', () => {
   const res = fakeRes();
-  sendError(req(), res, new HttpError(503, 'секрет'));
-  assert.doesNotMatch(res.body, /секрет/);
+  sendError(req(), res, new HttpError(503, 'secret'));
+  assert.doesNotMatch(res.body, /secret/);
   assert.match(res.body, /Service Unavailable/);
   const r2 = fakeRes();
   sendError(req(), r2, new HttpError(408));

@@ -57,7 +57,7 @@ const login = async (name, pass = 'long-enough-1') => {
 const id = async (name) => (await db.sqlite.get('SELECT id FROM users WHERE login = ?', [name])).id;
 const post = (path, cookie, form = {}) => call(path, { method: 'POST', form, headers: { Cookie: cookie } });
 
-test('доступ: гость на вход, обычный пользователь 403, админ видит список', async () => {
+test('access: a guest goes to login, a regular user gets 403, an admin sees the list', async () => {
   const guest = await call('/admin');
   assert.equal(guest.status, 302);
   assert.equal(guest.headers.location, '/login?next=%2Fadmin');
@@ -74,20 +74,20 @@ test('доступ: гость на вход, обычный пользоват�
   for (const p of ['/admin/log', '/admin/modules']) assert.equal((await call(p, { headers: { Cookie: admin } })).status, 200);
 });
 
-test('блокировка закрывает сессии и вход, разблокировка возвращает', async () => {
+test('blocking closes sessions and login, unblocking restores them', async () => {
   const admin = await login('admin');
   const alice = await login('alice');
   const aid = await id('alice');
   assert.equal((await post(`/admin/users/${aid}/block`, admin, { blocked: '1' })).headers.location, '/admin?msg=ok');
-  assert.equal((await call('/admin', { headers: { Cookie: alice } })).status, 302, 'сессия закрыта');
-  assert.equal(await login('alice'), undefined, 'вход закрыт');
+  assert.equal((await call('/admin', { headers: { Cookie: alice } })).status, 302, 'session closed');
+  assert.equal(await login('alice'), undefined, 'login closed');
   await post(`/admin/users/${aid}/block`, admin, { blocked: '0' });
   assert.ok(await login('alice'));
   const row = await db.sqlite.get("SELECT action, user_id FROM audit_log WHERE action = 'admin.user.block'");
   assert.equal(row.user_id, await id('admin'));
 });
 
-test('роль меняется, неизвестная роль отклоняется, себя трогать нельзя', async () => {
+test('role changes, an unknown role is rejected, you cannot touch yourself', async () => {
   const admin = await login('admin');
   const aid = await id('alice');
   assert.equal((await post(`/admin/users/${aid}/role`, admin, { role: 'admin' })).headers.location, '/admin?msg=ok');
@@ -102,19 +102,19 @@ test('роль меняется, неизвестная роль отклоня�
   assert.equal((await post('/admin/users/abc/delete', admin)).headers.location, '/admin?msg=not_found');
 });
 
-test('последнего действующего администратора нельзя лишить прав', async () => {
+test('the last active administrator cannot be stripped of rights', async () => {
   const admin = await login('admin');
   const carol = await id('carol');
-  // Два админа (admin и carol): carol можно понизить, а вот когда остаётся один, это запрещено.
+  // Two admins (admin and carol): carol can be demoted, but when only one is left it is forbidden.
   const carolCookie = await login('carol');
   assert.equal((await post(`/admin/users/${carol}/role`, admin, { role: 'user' })).headers.location, '/admin?msg=ok');
   assert.equal((await call('/admin', { headers: { Cookie: carolCookie } })).status, 403);
   await db.sqlite.run("UPDATE users SET role = 'admin' WHERE login = 'carol'");
   const c2 = await login('carol');
-  // admin блокирует carol, потом carol-админ остаётся один: admin не может заблокировать «последнего» через carol
+  // admin blocks carol, then the carol admin is the only one left: admin cannot block the "last" one via carol
   await post(`/admin/users/${carol}/block`, admin, { blocked: '1' });
   assert.equal((await db.sqlite.get('SELECT blocked FROM users WHERE id = ?', [carol])).blocked, 1);
-  // теперь единственный действующий админ это admin; carol (заблокирован) не может действовать, а понизить admin нельзя и самому себе
+  // now the only active admin is admin; carol (blocked) cannot act, and admin cannot demote themselves
   assert.equal((await call('/admin', { headers: { Cookie: c2 } })).status, 302);
   const aid = await id('alice');
   await db.sqlite.run("UPDATE users SET role = 'admin' WHERE id = ?", [aid]);
@@ -122,12 +122,12 @@ test('последнего действующего администратора
   await db.sqlite.run('UPDATE users SET blocked = 0 WHERE id = ?', [carol]);
   assert.equal((await post(`/admin/users/${await id('admin')}/delete`, alice)).headers.location, '/admin?msg=ok');
   assert.equal((await db.sqlite.get("SELECT COUNT(*) AS n FROM users WHERE login = 'admin'")).n, 0);
-  // alice и carol остаются админами: удалить carol можно, а затем alice остаётся последней
+  // alice and carol stay admins: carol can be deleted, and then alice is the last one
   assert.equal((await post(`/admin/users/${carol}/delete`, alice)).headers.location, '/admin?msg=ok');
   assert.equal((await post(`/admin/users/${await id('alice')}/block`, alice, { blocked: '1' })).headers.location, '/admin?msg=self');
 });
 
-test('журнал и модули: статус, защита admin, зависимости', async () => {
+test('log and modules: status, admin protection, dependencies', async () => {
   const alice = await login('alice');
   const log = await call('/admin/log', { headers: { Cookie: alice } });
   assert.match(log.text, /admin\.user\.delete/);
@@ -141,7 +141,7 @@ test('журнал и модули: статус, защита admin, завис
   assert.equal((await post('/admin/modules/..%2Fx/toggle', alice, { enabled: '0' })).headers.location, '/admin/modules?msg=protected');
 });
 
-test('сообщение берётся только из белого списка кодов', async () => {
+test('the message is taken only from a whitelist of codes', async () => {
   const alice = await login('alice');
   const r = await call('/admin/modules?msg=%3Cscript%3E&err=%3Cscript%3E', { headers: { Cookie: alice } });
   assert.equal(r.status, 200);

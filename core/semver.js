@@ -1,8 +1,8 @@
-// Минимальный разбор версий: подмножество semver, которого хватает ядру и модулям.
-// Версия: только X.Y.Z (без пререлизов и build-метаданных).
-// Диапазон: версии через пробел (пробел значит «и»); операторы ^, >=, >, <=, <, точная версия.
-// Нет: ||, ~, *, x-диапазонов, оператора = и пробела между оператором и версией.
-// Диапазоны npm здесь не разбираем: они передаются в npm как есть.
+// Minimal version parsing: a subset of semver that is enough for the core and modules.
+// Version: only X.Y.Z (no prereleases or build metadata).
+// Range: versions separated by spaces (a space means "and"); operators ^, >=, >, <=, <, exact version.
+// Not supported: ||, ~, *, x-ranges, the = operator, and a space between operator and version.
+// npm ranges are not parsed here: they are passed to npm as is.
 
 export class SemverError extends Error {
   constructor(message) {
@@ -11,19 +11,19 @@ export class SemverError extends Error {
   }
 }
 
-const NUM = '(0|[1-9]\\d{0,8})'; // без ведущих нулей, до 9 цифр
+const NUM = '(0|[1-9]\\d{0,8})'; // no leading zeros, up to 9 digits
 const VERSION_RE = new RegExp(`^${NUM}\\.${NUM}\\.${NUM}$`);
 const TOKEN_RE = new RegExp(`^(\\^|>=|<=|>|<)?(${NUM}\\.${NUM}\\.${NUM})$`);
 const MAX_RANGE_LENGTH = 100;
 
-/** '1.2.3' -> [1, 2, 3]. Бросает SemverError. */
+/** '1.2.3' -> [1, 2, 3]. Throws SemverError. */
 export function parseVersion(text) {
   const m = typeof text === 'string' ? VERSION_RE.exec(text) : null;
-  if (!m) throw new SemverError(`Некорректная версия «${String(text).slice(0, 50)}»: нужен формат X.Y.Z`);
+  if (!m) throw new SemverError(`Invalid version "${String(text).slice(0, 50)}": expected format X.Y.Z`);
   return [Number(m[1]), Number(m[2]), Number(m[3])];
 }
 
-/** -1, 0 или 1. */
+/** -1, 0 or 1. */
 export function compareVersions(a, b) {
   const x = parseVersion(a);
   const y = parseVersion(b);
@@ -33,15 +33,15 @@ export function compareVersions(a, b) {
 
 const str = (v) => v.join('.');
 
-/** Диапазон -> список сравнений [{op, version: [x, y, z]}], все должны выполняться. */
+/** Range -> list of comparators [{op, version: [x, y, z]}], all of which must hold. */
 function parseRange(range) {
   if (typeof range !== 'string' || !range.trim() || range.length > MAX_RANGE_LENGTH) {
-    throw new SemverError('Диапазон версий должен быть непустой строкой до 100 символов');
+    throw new SemverError('A version range must be a non-empty string of up to 100 characters');
   }
   const comparators = [];
   for (const token of range.trim().split(/\s+/)) {
     const m = TOKEN_RE.exec(token);
-    if (!m) throw new SemverError(`Не поддерживается «${token.slice(0, 50)}» в диапазоне «${range.slice(0, 50)}»`);
+    if (!m) throw new SemverError(`Unsupported "${token.slice(0, 50)}" in range "${range.slice(0, 50)}"`);
     const version = parseVersion(m[2]);
     if (m[1] === '^') {
       // ^1.2.3 = >=1.2.3 <2.0.0; ^0.2.3 = >=0.2.3 <0.3.0; ^0.0.3 = >=0.0.3 <0.0.4
@@ -54,13 +54,13 @@ function parseRange(range) {
   return comparators;
 }
 
-/** Проверяет диапазон. Бросает SemverError, иначе возвращает true. */
+/** Validates a range. Throws SemverError, otherwise returns true. */
 export function validateRange(range) {
   parseRange(range);
   return true;
 }
 
-/** Подходит ли версия под диапазон. */
+/** Whether the version fits the range. */
 export function satisfies(version, range) {
   const v = str(parseVersion(version));
   return parseRange(range).every(({ op, version: want }) => {
@@ -70,8 +70,8 @@ export function satisfies(version, range) {
 }
 
 /**
- * Самый свежий тег из списка имён тегов. Принимаются «1.2.3» и «v1.2.3»; прочие теги
- * (в том числе пререлизы 1.2.3-beta) игнорируются. Возвращает исходное имя тега или undefined.
+ * The newest tag from a list of tag names. "1.2.3" and "v1.2.3" are accepted; other tags
+ * (including prereleases like 1.2.3-beta) are ignored. Returns the original tag name or undefined.
  */
 export function latestTag(tags) {
   let best;

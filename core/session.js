@@ -1,4 +1,4 @@
-// Сессии: случайный токен в cookie, в базе только его хэш. Срок жизни фиксированный (SESSION_TTL).
+// Sessions: a random token in a cookie, only its hash in the database. Fixed lifetime (SESSION_TTL).
 import { randomBytes, createHmac } from 'node:crypto';
 import { cookieValue } from './lang.js';
 import { isSecure } from './request.js';
@@ -30,7 +30,7 @@ export function createSessions({ db, config }) {
   };
 
   const api = {
-    /** Текущая сессия запроса { userId, createdAt, expiresAt } или null. Результат запоминается в req. */
+    /** Current request session { userId, createdAt, expiresAt } or null. The result is cached on req. */
     getSession(req) {
       if (req._sessionPromise) return req._sessionPromise;
       const token = tokenOf(req);
@@ -43,9 +43,9 @@ export function createSessions({ db, config }) {
       return req._sessionPromise;
     },
 
-    /** Вход: новый токен всегда (защита от фиксации), старая сессия этого браузера удаляется. */
+    /** Login: always a new token (session fixation protection); the old session of this browser is deleted. */
     async createSession(req, res, userId) {
-      if (!Number.isSafeInteger(userId)) throw new TypeError('createSession: userId должен быть целым числом');
+      if (!Number.isSafeInteger(userId)) throw new TypeError('createSession: userId must be an integer');
       const now = Date.now();
       const old = tokenOf(req);
       if (old) await db.sqlite.run('DELETE FROM sessions WHERE token_hash = ?', [hashToken(old)]);
@@ -54,11 +54,11 @@ export function createSessions({ db, config }) {
       res.appendHeader('Set-Cookie', cookieHeader(req, token, config.sessionTtl));
       req._sessionPromise = Promise.resolve({ userId, createdAt: now, expiresAt: now + config.sessionTtl * 1000 });
       req._user = undefined;
-      purge(now).catch(() => {}); // уборка просроченных не должна ломать вход
+      purge(now).catch(() => {}); // cleaning up expired sessions must not break login
       return req._sessionPromise;
     },
 
-    /** Выход: удаляет сессию и сбрасывает cookie. */
+    /** Logout: deletes the session and clears the cookie. */
     async destroySession(req, res) {
       const token = tokenOf(req);
       if (token) await db.sqlite.run('DELETE FROM sessions WHERE token_hash = ?', [hashToken(token)]);
@@ -67,7 +67,7 @@ export function createSessions({ db, config }) {
       req._user = null;
     },
 
-    /** Закрывает все сессии пользователя (блокировка, удаление, смена пароля). exceptReq оставляет текущую. */
+    /** Closes all sessions of a user (block, deletion, password change). exceptReq keeps the current one. */
     async destroyUserSessions(userId, exceptReq) {
       const keep = exceptReq ? tokenOf(exceptReq) : null;
       if (keep) await db.sqlite.run('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?', [userId, hashToken(keep)]);

@@ -15,15 +15,15 @@ import { safeNext, normalizeLogin, passwordProblem } from '../modules/auth/lib.j
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-test('safeNext пропускает только пути внутри сайта', () => {
+test('safeNext lets through only paths inside the site', () => {
   assert.equal(safeNext('/admin?a=1'), '/admin?a=1');
   for (const bad of ['//evil.com', '/\\evil.com', 'https://evil.com', 'evil', '', undefined, null, 5, '/a\nb', '/a b', '/\u0000', '/' + 'a'.repeat(600), 'javascript:alert(1)', '/%0d%0a']) {
-    if (bad === '/%0d%0a') assert.equal(safeNext(bad), '/%0d%0a', 'процентное кодирование безопасно: это путь');
+    if (bad === '/%0d%0a') assert.equal(safeNext(bad), '/%0d%0a', 'percent-encoding is safe: it is a path');
     else assert.equal(safeNext(bad), '/', String(bad).slice(0, 20));
   }
 });
 
-test('логин и пароль: проверки', () => {
+test('login and password: checks', () => {
   assert.equal(normalizeLogin('  Alice.B '), 'alice.b');
   for (const bad of ['ab', 'a'.repeat(33), 'a b', 'алиса', '-abc', 'a@b', 5, null]) assert.equal(normalizeLogin(bad), null, String(bad));
   assert.equal(passwordProblem('1234567'), 'short');
@@ -42,7 +42,7 @@ before(async () => {
   cpSync(join(REPO, 'modules', 'auth'), join(root, 'modules', 'auth'), { recursive: true });
   cpSync(join(REPO, 'package.json'), join(root, 'package.json'));
   const env = { PORT: '0', SITE_URL: 'http://localhost:1', LANGS: 'en,ru', DEFAULT_LANG: 'en', ADMIN_PASSWORD: 'admin-pass-1' };
-  // Мастер установки создаёт первого админа через хук модуля auth.
+  // The setup wizard creates the first admin via the auth module hook.
   assert.equal(await main(['--yes'], { root, env, stdin: { isTTY: false }, stdout: cap }), 0, out.join(''));
   const config = loadConfig({ root, env: { ...env, TRUST_PROXY: '1' } });
   const log = createLogger({ console: false });
@@ -73,20 +73,20 @@ const sid = (r) => (r.headers['set-cookie'] ?? []).find((c) => c.startsWith('sid
 let n = 0;
 const ip = () => ({ 'X-Forwarded-For': `10.1.${n++ >> 8}.${n & 255}` });
 
-test('установка: админ создан, пароль нигде не лежит, ADMIN_PASSWORD не пишется в .env', async () => {
-  assert.match(out.join(''), /Администратор «admin» создан/);
+test('setup: admin created, the password is stored nowhere, ADMIN_PASSWORD is not written to .env', async () => {
+  assert.match(out.join(''), /Administrator "admin" created/);
   const row = await db.sqlite.get("SELECT login, role, password_hash FROM users WHERE role = 'admin'");
   assert.equal(row.login, 'admin');
   assert.match(row.password_hash, /^scrypt\$17\$8\$1\$/);
   assert.doesNotMatch(readFileSync(join(root, '.env'), 'utf8'), /admin-pass-1/);
-  // повторный запуск мастера не создаёт второго админа
+  // a repeated wizard run does not create a second admin
   out.length = 0;
   assert.equal(await main(['--yes'], { root, env: { PORT: '0', SITE_URL: 'http://localhost:1', ADMIN_PASSWORD: 'other-pass-22' }, stdin: { isTTY: false }, stdout: cap }), 0);
-  assert.match(out.join(''), /уже есть/);
+  assert.match(out.join(''), /already exists/);
   assert.equal((await db.sqlite.get('SELECT COUNT(*) AS n FROM users')).n, 1);
 });
 
-test('страница входа: форма, язык по cookie, закрыта для индексации и кэша прокси', async () => {
+test('login page: form, language by cookie, closed to indexing and proxy cache', async () => {
   const r = await call('/login');
   assert.equal(r.status, 200);
   assert.match(r.text, /<form method="post" action="\/login">/);
@@ -98,27 +98,27 @@ test('страница входа: форма, язык по cookie, закры�
   assert.match(ru.text, /<html lang="ru">/);
 });
 
-test('вход: неверный пароль 401 без сессии, верный 303 и cookie, next безопасен', async () => {
+test('login: wrong password 401 without a session, correct 303 and cookie, next is safe', async () => {
   const bad = await call('/login', { method: 'POST', form: { login: 'admin', password: 'wrong' }, headers: ip() });
   assert.equal(bad.status, 401);
   assert.match(bad.text, /Wrong login or password/);
   assert.equal(sid(bad), undefined);
   const nouser = await call('/login', { method: 'POST', form: { login: 'nobody', password: 'wrong-pass' }, headers: ip() });
   assert.equal(nouser.status, 401);
-  assert.equal(nouser.text.replace(/value="[^"]*"/g, ''), bad.text.replace(/value="[^"]*"/g, ''), 'ответ не выдаёт, есть ли логин');
+  assert.equal(nouser.text.replace(/value="[^"]*"/g, ''), bad.text.replace(/value="[^"]*"/g, ''), 'the response does not reveal whether the login exists');
   const ok = await call('/login', { method: 'POST', form: { login: ' ADMIN ', password: 'admin-pass-1', next: '/health' }, headers: ip() });
   assert.equal(ok.status, 303);
   assert.equal(ok.headers.location, '/health');
   assert.ok(sid(ok));
   const evil = await call('/login', { method: 'POST', form: { login: 'admin', password: 'admin-pass-1', next: '//evil.com' }, headers: ip() });
   assert.equal(evil.headers.location, '/');
-  // пересчёт хэша по текущим параметрам (в БД был 2^17, у приложения 2^10)
+  // rehash with the current parameters (the DB had 2^17, the app has 2^10)
   assert.match((await db.sqlite.get("SELECT password_hash FROM users WHERE login = 'admin'")).password_hash, /^scrypt\$10\$/);
   assert.ok((await db.sqlite.get("SELECT last_login_at FROM users WHERE login = 'admin'")).last_login_at > 0);
   assert.ok(await db.sqlite.get("SELECT 1 FROM audit_log WHERE action = 'auth.login'"));
 });
 
-test('вход по JSON, выход, заблокированный пользователь', async () => {
+test('JSON login, logout, blocked user', async () => {
   const r = await call('/login', { method: 'POST', json: { login: 'admin', password: 'admin-pass-1' }, headers: ip() });
   assert.equal(r.status, 200);
   assert.equal(r.json.ok, true);
@@ -133,7 +133,7 @@ test('вход по JSON, выход, заблокированный польз�
   await db.sqlite.run("UPDATE users SET blocked = 0 WHERE login = 'admin'");
 });
 
-test('регистрация: проверки, дубликат без учёта регистра, автовход, закрытие', async () => {
+test('registration: checks, case-insensitive duplicate, auto-login, closing', async () => {
   const post = (form) => call('/register', { method: 'POST', form, headers: ip() });
   assert.equal((await post({ login: 'a', password: 'long-enough-1' })).status, 422);
   assert.equal((await post({ login: 'alice', password: 'short' })).status, 422);
@@ -153,7 +153,7 @@ test('регистрация: проверки, дубликат без учёт
   await db.sqlite.run("DELETE FROM settings WHERE key = 'auth.registration'");
 });
 
-test('регистрации считаются в лимите адреса и не сбрасывают его', async () => {
+test('registrations count toward the address limit and do not reset it', async () => {
   const lim = { ...ip() };
   const codes = [];
   for (let i = 0; i < 3; i++) codes.push((await call('/register', { method: 'POST', form: { login: `bulk${i}`, password: 'long-enough-1' }, headers: lim })).status);
@@ -161,7 +161,7 @@ test('регистрации считаются в лимите адреса и 
   assert.equal((await db.sqlite.get("SELECT COUNT(*) AS n FROM users WHERE login LIKE 'bulk%'")).n, 3);
 });
 
-test('вход уже вошедшего ведёт на next; закрытый маршрут получает пользователя', async () => {
+test('login of an already logged-in user leads to next; a private route gets the user', async () => {
   app.router.get('/whoami', (req, res) => res.json({ login: req.user.login, role: req.user.role }), { private: true, lang: false });
   const r = await call('/login', { method: 'POST', form: { login: 'alice', password: 'long-enough-1' }, headers: ip() });
   const cookie = sid(r);
@@ -172,7 +172,7 @@ test('вход уже вошедшего ведёт на next; закрытый 
   assert.equal((await call('/login?next=//evil.com', { headers: { Cookie: cookie } })).headers.location, '/');
 });
 
-test('passwd: сброс пароля закрывает сессии, неизвестный логин и пароль из окружения', async () => {
+test('passwd: password reset closes sessions, unknown login and password from the environment', async () => {
   const r = await call('/login', { method: 'POST', form: { login: 'alice', password: 'long-enough-1' }, headers: ip() });
   const cookie = sid(r);
   const env = { PORT: '0', SITE_URL: 'http://localhost:1', ADMIN_PASSWORD: 'brand-new-pass' };
@@ -182,7 +182,7 @@ test('passwd: сброс пароля закрывает сессии, неиз�
   assert.equal(await main(['passwd'], { root, env, stdin: { isTTY: false }, stdout: cap }), 2);
   assert.equal(await main(['passwd', 'alice'], { root, env, stdin: { isTTY: false }, stdout: cap }), 0, out.join(''));
   assert.equal((await call('/api/whoami', { headers: { Cookie: cookie } })).status, 404);
-  assert.equal((await call('/whoami', { headers: { Cookie: cookie } })).status, 302, 'сессия закрыта');
+  assert.equal((await call('/whoami', { headers: { Cookie: cookie } })).status, 302, 'session closed');
   assert.equal((await call('/login', { method: 'POST', form: { login: 'alice', password: 'long-enough-1' }, headers: ip() })).status, 401);
   assert.equal((await call('/login', { method: 'POST', form: { login: 'alice', password: 'brand-new-pass' }, headers: ip() })).status, 303);
   assert.equal(await main(['frobnicate'], { root, env, stdin: { isTTY: false }, stdout: cap }), 2);

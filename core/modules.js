@@ -1,6 +1,6 @@
-// Загрузчик модулей: манифесты, зависимости, порядок, миграции, регистрация маршрутов.
-// Модуль, который не удалось загрузить, пропускается (с записью в лог), вместе с зависящими от него.
-// Ошибка миграции самого ядра сюда не относится: она останавливает сервер раньше.
+// Module loader: manifests, dependencies, order, migrations, route registration.
+// A module that fails to load is skipped (with a log entry), together with the modules that depend on it.
+// A core migration error is not handled here: it stops the server earlier.
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join, isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -9,16 +9,16 @@ import { runMigrations } from './db/migrate.js';
 
 const NAME_RE = /^[a-z][a-z0-9-]*$/;
 const NPM_NAME_RE = /^(@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/;
-// Версии пакетов npm: только диапазоны вроде ^1.2.3, >=1 <2, 1.x. Источники (git, URL, file:, алиасы) запрещены.
-// Обязательна цифра или *: «latest» и «next» это плавающие версии.
+// npm package versions: only ranges like ^1.2.3, >=1 <2, 1.x. Sources (git, URL, file:, aliases) are forbidden.
+// A digit or * is required: "latest" and "next" are floating versions.
 const NPM_RANGE_RE = /^(?=.*[0-9*])[0-9A-Za-z.^~<>=*|\s-]{1,100}$/;
 const KEYS = new Set(['name', 'version', 'core', 'db', 'requires', 'npm', 'entry', 'setup', 'commands']);
 const MAX_MANIFEST_BYTES = 100 * 1024;
-const REGISTER_TIMEOUT_MS = 30_000; // сколько ждём загрузку одного модуля (import и register)
+const REGISTER_TIMEOUT_MS = 30_000; // how long we wait for one module to load (import and register)
 
 export class ManifestError extends Error {
   constructor(problems) {
-    super('Манифест модуля: ' + problems.join('; '));
+    super('Module manifest: ' + problems.join('; '));
     this.name = 'ManifestError';
     this.problems = problems;
   }
@@ -26,62 +26,62 @@ export class ManifestError extends Error {
 
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-/** Путь внутри папки модуля: относительный, без «..», без диска и без обратных слэшей. */
+/** A path inside the module folder: relative, without "..", without a drive and without backslashes. */
 function isSafeModulePath(p) {
   if (typeof p !== 'string' || !p || p.length > 200 || isAbsolute(p) || /[\\:\0]/.test(p)) return false;
   const parts = p.split('/');
   return parts.every((s) => s && s !== '.' && s !== '..') && /\.m?js$/.test(p);
 }
 
-/** Проверяет содержимое module.json и возвращает нормализованный (замороженный) манифест. */
+/** Checks the contents of module.json and returns a normalized (frozen) manifest. */
 export function validateManifest(raw, folder) {
-  if (!isPlainObject(raw)) throw new ManifestError(['module.json должен быть объектом']);
+  if (!isPlainObject(raw)) throw new ManifestError(['module.json must be an object']);
   const problems = [];
-  for (const key of Object.keys(raw)) if (!KEYS.has(key)) problems.push(`неизвестное поле «${key}»`);
+  for (const key of Object.keys(raw)) if (!KEYS.has(key)) problems.push(`unknown field "${key}"`);
 
-  if (typeof raw.name !== 'string' || !NAME_RE.test(raw.name)) problems.push('name: латиница в нижнем регистре и дефисы');
-  else if (raw.name !== folder) problems.push(`name «${raw.name}» не совпадает с папкой «${folder}»`);
-  else if (/^(?:con|prn|aux|nul|com\d|lpt\d)$/.test(raw.name)) problems.push(`name «${raw.name}»: имя зарезервировано в Windows`);
+  if (typeof raw.name !== 'string' || !NAME_RE.test(raw.name)) problems.push('name: lowercase Latin letters and hyphens');
+  else if (raw.name !== folder) problems.push(`name "${raw.name}" does not match the folder "${folder}"`);
+  else if (/^(?:con|prn|aux|nul|com\d|lpt\d)$/.test(raw.name)) problems.push(`name "${raw.name}": the name is reserved in Windows`);
 
   try { parseVersion(raw.version); } catch (e) { problems.push(`version: ${e.message}`); }
   try { validateRange(raw.core); } catch (e) { problems.push(`core: ${e.message}`); }
 
   const db = raw.db ?? ['sqlite'];
   if (!Array.isArray(db) || !db.length || db.some((d) => d !== 'sqlite' && d !== 'pg') || new Set(db).size !== db.length) {
-    problems.push('db: массив из «sqlite» и/или «pg»');
+    problems.push('db: an array of "sqlite" and/or "pg"');
   }
 
   const requires = raw.requires ?? {};
-  if (!isPlainObject(requires)) problems.push('requires: объект «модуль: диапазон»');
+  if (!isPlainObject(requires)) problems.push('requires: an object "module: range"');
   else {
     for (const [dep, range] of Object.entries(requires)) {
-      if (!NAME_RE.test(dep)) problems.push(`requires: плохое имя «${dep}»`);
-      else if (dep === raw.name) problems.push('requires: модуль не может требовать сам себя');
+      if (!NAME_RE.test(dep)) problems.push(`requires: bad name "${dep}"`);
+      else if (dep === raw.name) problems.push('requires: a module cannot require itself');
       try { validateRange(range); } catch (e) { problems.push(`requires.${dep}: ${e.message}`); }
     }
   }
 
   const npm = raw.npm ?? {};
-  if (!isPlainObject(npm)) problems.push('npm: объект «пакет: диапазон»');
+  if (!isPlainObject(npm)) problems.push('npm: an object "package: range"');
   else {
     for (const [pkg, range] of Object.entries(npm)) {
-      if (!NPM_NAME_RE.test(pkg) || pkg.length > 214) problems.push(`npm: плохое имя пакета «${pkg.slice(0, 50)}»`);
+      if (!NPM_NAME_RE.test(pkg) || pkg.length > 214) problems.push(`npm: bad package name "${pkg.slice(0, 50)}"`);
       if (typeof range !== 'string' || !NPM_RANGE_RE.test(range) || range.trim().startsWith('-')) {
-        problems.push(`npm.${pkg.slice(0, 50)}: допустим только диапазон версий (не git, не URL, не file:)`);
+        problems.push(`npm.${pkg.slice(0, 50)}: only a version range is allowed (not git, not a URL, not file:)`);
       }
     }
   }
 
   const entry = raw.entry ?? 'index.js';
-  if (!isSafeModulePath(entry)) problems.push('entry: относительный путь к .js внутри папки модуля');
-  if (raw.setup !== undefined && !isSafeModulePath(raw.setup)) problems.push('setup: относительный путь к .js внутри папки модуля');
+  if (!isSafeModulePath(entry)) problems.push('entry: a relative path to a .js file inside the module folder');
+  if (raw.setup !== undefined && !isSafeModulePath(raw.setup)) problems.push('setup: a relative path to a .js file inside the module folder');
 
   const commands = raw.commands ?? {};
-  if (!isPlainObject(commands)) problems.push('commands: объект «команда: путь»');
+  if (!isPlainObject(commands)) problems.push('commands: an object "command: path"');
   else {
     for (const [cmd, path] of Object.entries(commands)) {
-      if (!NAME_RE.test(cmd)) problems.push(`commands: плохое имя «${cmd}»`);
-      if (!isSafeModulePath(path)) problems.push(`commands.${cmd}: относительный путь к .js внутри папки модуля`);
+      if (!NAME_RE.test(cmd)) problems.push(`commands: bad name "${cmd}"`);
+      if (!isSafeModulePath(path)) problems.push(`commands.${cmd}: a relative path to a .js file inside the module folder`);
     }
   }
 
@@ -100,8 +100,8 @@ export function validateManifest(raw, folder) {
 }
 
 /**
- * Читает манифесты всех модулей из папки. Возвращает { manifests: Map(name -> {manifest, dir}), errors: [{name, reason}] }.
- * Папки с недопустимыми именами и с неверным манифестом попадают в errors, остальные грузятся дальше.
+ * Reads the manifests of all modules in a folder. Returns { manifests: Map(name -> {manifest, dir}), errors: [{name, reason}] }.
+ * Folders with invalid names or a bad manifest go to errors; the rest keep loading.
  */
 export async function readManifests(modulesDir) {
   const manifests = new Map();
@@ -116,14 +116,14 @@ export async function readManifests(modulesDir) {
   for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
     if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
     const name = entry.name;
-    if (!NAME_RE.test(name)) { errors.push({ name, reason: 'недопустимое имя папки модуля' }); continue; }
+    if (!NAME_RE.test(name)) { errors.push({ name, reason: 'invalid module folder name' }); continue; }
     const dir = join(modulesDir, name);
     try {
       const file = join(dir, 'module.json');
-      if ((await stat(file)).size > MAX_MANIFEST_BYTES) throw new ManifestError(['module.json слишком большой']);
+      if ((await stat(file)).size > MAX_MANIFEST_BYTES) throw new ManifestError(['module.json is too large']);
       let raw;
       try { raw = JSON.parse((await readFile(file, 'utf8')).replace(/^\uFEFF/, '')); } catch (e) {
-        throw e instanceof ManifestError ? e : new ManifestError([e.code === 'ENOENT' ? 'нет файла module.json' : `некорректный JSON: ${e.message}`]);
+        throw e instanceof ManifestError ? e : new ManifestError([e.code === 'ENOENT' ? 'module.json file is missing' : `invalid JSON: ${e.message}`]);
       }
       manifests.set(name, { manifest: validateManifest(raw, name), dir });
     } catch (err) {
@@ -133,7 +133,7 @@ export async function readManifests(modulesDir) {
   return { manifests, errors };
 }
 
-/** Добавляет в таблицу modules найденные модули (по умолчанию включены) и обновляет версию. */
+/** Adds the discovered modules to the modules table (enabled by default) and updates the version. */
 async function syncModulesTable(sqlite, manifests) {
   await sqlite.tx(async (tx) => {
     const rows = new Map((await tx.all('SELECT name, version FROM modules')).map((r) => [r.name, r.version]));
@@ -148,7 +148,7 @@ async function syncModulesTable(sqlite, manifests) {
   });
 }
 
-/** Порядок загрузки: зависимости раньше зависимых, при равенстве по алфавиту. Возвращает { order, cyclic }. */
+/** Load order: dependencies before dependents, alphabetical on ties. Returns { order, cyclic }. */
 export function sortByDependencies(names, requiresOf) {
   const pending = new Set(names);
   const order = [];
@@ -161,22 +161,22 @@ export function sortByDependencies(names, requiresOf) {
 }
 
 /**
- * Загружает модули. app: объект ядра (router, db, log, ...), coreVersion: версия ядра.
- * Для каждого модуля: проверки, миграции, register(app) с временным списком маршрутов и commit.
- * register() и commit() в одном try с таймаутом: любая ошибка или зависание пропускает модуль.
- * Модуль получает app, где router без commit, а setUserLoader и onShutdown откладываются и
- * применяются к настоящему app только после успешной загрузки. Подписки на app.events откатить
- * нельзя: модуль должен делать их в конце register(), когда сбои уже невозможны.
- * Результат заполняет app.modules (тот же объект): { loaded: [имена], skipped: [{name, reason}], manifests }.
+ * Loads modules. app: the core object (router, db, log, ...), coreVersion: the core version.
+ * For each module: checks, migrations, register(app) with a temporary route list, and commit.
+ * register() and commit() run in one try with a timeout: any error or hang skips the module.
+ * The module gets an app whose router has no commit, and setUserLoader and onShutdown are deferred
+ * and applied to the real app only after a successful load. Subscriptions to app.events cannot
+ * be rolled back: a module must make them at the end of register(), when failures are no longer possible.
+ * The result fills app.modules (the same object): { loaded: [names], skipped: [{name, reason}], manifests }.
  */
 export async function loadModules(app, { dir, coreVersion, registerTimeout = REGISTER_TIMEOUT_MS }) {
   const { log } = app;
   const sqlite = app.db?.sqlite;
-  if (!sqlite) throw new Error('loadModules: нужна база SQLite (app.db.sqlite)');
+  if (!sqlite) throw new Error('loadModules: a SQLite database is required (app.db.sqlite)');
 
   const { manifests, errors } = await readManifests(dir);
   const skipped = errors.map((e) => ({ ...e }));
-  for (const e of errors) log.error(`Модуль «${e.name}» пропущен: ${e.reason}`);
+  for (const e of errors) log.error(`Module "${e.name}" skipped: ${e.reason}`);
 
   await syncModulesTable(sqlite, manifests);
   const enabled = new Map((await sqlite.all('SELECT name, enabled FROM modules')).map((r) => [r.name, Number(r.enabled) === 1]));
@@ -184,25 +184,25 @@ export async function loadModules(app, { dir, coreVersion, registerTimeout = REG
   const candidates = [];
   for (const name of manifests.keys()) {
     if (enabled.get(name)) candidates.push(name);
-    else { log.info(`Модуль «${name}» выключен`); skipped.push({ name, reason: 'выключен' }); }
+    else { log.info(`Module "${name}" is disabled`); skipped.push({ name, reason: 'disabled' }); }
   }
 
   const { order, cyclic } = sortByDependencies(candidates, (n) => manifests.get(n).manifest.requires);
   for (const name of cyclic) {
-    skipped.push({ name, reason: 'циклическая зависимость' });
-    log.error(`Модуль «${name}» пропущен: циклическая зависимость (${cyclic.join(', ')})`);
+    skipped.push({ name, reason: 'circular dependency' });
+    log.error(`Module "${name}" skipped: circular dependency (${cyclic.join(', ')})`);
   }
 
   const loaded = [];
   const skip = (name, reason) => {
     skipped.push({ name, reason });
-    log.error(`Модуль «${name}» пропущен: ${reason}`);
+    log.error(`Module "${name}" skipped: ${reason}`);
   };
 
   for (const name of order) {
     const { manifest, dir: moduleDir } = manifests.get(name);
 
-    if (!satisfies(coreVersion, manifest.core)) { skip(name, `нужно ядро ${manifest.core}, а версия ${coreVersion}`); continue; }
+    if (!satisfies(coreVersion, manifest.core)) { skip(name, `requires core ${manifest.core}, but the version is ${coreVersion}`); continue; }
 
     const missing = Object.entries(manifest.requires).find(([dep, range]) => {
       const depManifest = manifests.get(dep)?.manifest;
@@ -211,14 +211,14 @@ export async function loadModules(app, { dir, coreVersion, registerTimeout = REG
     if (missing) {
       const [dep, range] = missing;
       const info = manifests.get(dep);
-      const why = !info ? 'не установлен' : !loaded.includes(dep) ? 'не загружен (выключен или пропущен)' : `версия ${info.manifest.version} не подходит`;
-      skip(name, `требует «${dep}» ${range}: ${why}`);
+      const why = !info ? 'not installed' : !loaded.includes(dep) ? 'not loaded (disabled or skipped)' : `version ${info.manifest.version} does not fit`;
+      skip(name, `requires "${dep}" ${range}: ${why}`);
       continue;
     }
 
     const useSqlite = manifest.db.includes('sqlite');
     const usePg = manifest.db.includes('pg');
-    if (usePg && !useSqlite && !app.db.pg) { skip(name, 'нужен Postgres, он не подключён'); continue; }
+    if (usePg && !useSqlite && !app.db.pg) { skip(name, 'requires Postgres, which is not connected'); continue; }
 
     try {
       if (useSqlite) await runMigrations(sqlite, { module: name, dir: join(moduleDir, 'migrations', 'sqlite') });
@@ -226,11 +226,11 @@ export async function loadModules(app, { dir, coreVersion, registerTimeout = REG
 
       const entryPath = join(moduleDir, manifest.entry);
       const scoped = app.router.scoped();
-      let settled = false; // register() завершён успешно
-      let abandoned = false; // загрузка провалилась или не уложилась во время
+      let settled = false; // register() completed successfully
+      let abandoned = false; // loading failed or did not finish in time
       const deferred = [];
       const later = (fn) => (...args) => {
-        if (abandoned) throw new Error(`Модуль «${name}» не загружен: вызов недопустим`);
+        if (abandoned) throw new Error(`Module "${name}" is not loaded: the call is not allowed`);
         if (settled) return fn(...args);
         deferred.push(() => fn(...args));
       };
@@ -245,12 +245,12 @@ export async function loadModules(app, { dir, coreVersion, registerTimeout = REG
         await Promise.race([
           (async () => {
             const imported = await import(pathToFileURL(entryPath).href);
-            if (typeof imported.default !== 'function') throw new Error(`${manifest.entry}: нет export default function register(app)`);
+            if (typeof imported.default !== 'function') throw new Error(`${manifest.entry}: no export default function register(app)`);
             await imported.default(moduleApp);
             scoped.commit();
           })(),
           new Promise((_, reject) => {
-            timer = setTimeout(() => reject(new Error(`register() не завершился за ${registerTimeout / 1000} с`)), registerTimeout);
+            timer = setTimeout(() => reject(new Error(`register() did not finish within ${registerTimeout / 1000} s`)), registerTimeout);
           }),
         ]);
         settled = true;
@@ -264,11 +264,11 @@ export async function loadModules(app, { dir, coreVersion, registerTimeout = REG
       }
     } catch (err) {
       skip(name, err?.message ?? String(err));
-      if (err?.stack) log.debug(`Модуль «${name}»: ${err.stack}`);
+      if (err?.stack) log.debug(`Module "${name}": ${err.stack}`);
       continue;
     }
     loaded.push(name);
-    log.info(`Модуль «${name}» ${manifest.version} загружен`);
+    log.info(`Module "${name}" ${manifest.version} loaded`);
   }
 
   app.modules ??= {};
@@ -277,21 +277,21 @@ export async function loadModules(app, { dir, coreVersion, registerTimeout = REG
 }
 
 /**
- * Включает или выключает модуль в таблице modules (применяется после перезапуска).
- * Нельзя выключить модуль, от которого зависят другие включённые модули,
- * и включить модуль, чьи зависимости отсутствуют или выключены.
+ * Enables or disables a module in the modules table (takes effect after a restart).
+ * You cannot disable a module that other enabled modules depend on,
+ * or enable a module whose dependencies are missing or disabled.
  */
 export async function setModuleEnabled(sqlite, manifests, name, enabled) {
-  if (!manifests.has(name)) throw new Error(`Модуль «${name}» не установлен`);
+  if (!manifests.has(name)) throw new Error(`Module "${name}" is not installed`);
   await sqlite.tx(async (tx) => {
     const state = new Map((await tx.all('SELECT name, enabled FROM modules')).map((r) => [r.name, Number(r.enabled) === 1]));
-    const isOn = (n) => state.get(n) !== false; // нет записи = будет включён по умолчанию
+    const isOn = (n) => state.get(n) !== false; // no record = will be enabled by default
     if (enabled) {
       const off = Object.keys(manifests.get(name).requires).filter((d) => !manifests.has(d) || !isOn(d));
-      if (off.length) throw new Error(`Сначала включите зависимости: ${off.join(', ')}`);
+      if (off.length) throw new Error(`Enable the dependencies first: ${off.join(', ')}`);
     } else {
       const users = [...manifests.values()].filter((m) => m.name !== name && isOn(m.name) && name in m.requires).map((m) => m.name);
-      if (users.length) throw new Error(`Нельзя выключить «${name}»: от него зависят ${users.join(', ')}`);
+      if (users.length) throw new Error(`Cannot disable "${name}": ${users.join(', ')} depend on it`);
     }
     await tx.run(
       `INSERT INTO modules (name, enabled, version, updated_at) VALUES (?, ?, ?, ?)

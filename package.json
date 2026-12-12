@@ -1,7 +1,7 @@
 {
   "name": "node-base-server",
   "version": "0.1.0",
-  "description": "Стоковый Node-сервер без зависимостей: модули, SQLite + опционально Postgres, авторизация, админка",
+  "description": "Stock dependency-free Node server: modules, SQLite + optional Postgres, authentication, admin panel",
   "private": true,
   "type": "module",
   "engines": {

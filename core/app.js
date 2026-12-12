@@ -1,5 +1,5 @@
-// Сборка ядра: HTTP-сервер, роутер, статика, ошибки, /health, корректное завершение.
-// Сессии, CSRF, БД, шаблоны и языковой префикс подключаются следующими шагами.
+// Core assembly: HTTP server, router, static files, errors, /health, graceful shutdown.
+// Sessions, CSRF, DB, templates and the language prefix are wired in by later steps.
 import http from 'node:http';
 import { EventEmitter } from 'node:events';
 import { createRouter } from './router.js';
@@ -20,9 +20,9 @@ import { cookieValue, isApiPath } from './lang.js';
 import { setModuleEnabled } from './modules.js';
 
 const BODY_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-const GRACE_MS = 10_000; // сколько ждём завершения активных запросов при остановке
-const HOOK_TIMEOUT_MS = 5_000; // сколько ждём один хук shutdown
-// За nginx/Caddy keep-alive Node должен жить дольше, чем у прокси (обычно 60 с), иначе случайные 502.
+const GRACE_MS = 10_000; // how long to wait for active requests to finish on shutdown
+const HOOK_TIMEOUT_MS = 5_000; // how long to wait for a single shutdown hook
+// Behind nginx/Caddy, Node keep-alive must outlive the proxy one (usually 60 s), otherwise random 502s.
 const KEEP_ALIVE_MS = 65_000;
 
 const SITEMAP_TTL_MS = 60_000;
@@ -37,7 +37,7 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
   const events = new EventEmitter();
   let shuttingDown = false;
   let userLoader = null;
-  let active = 0; // запросы, которые сейчас обрабатываются
+  let active = 0; // requests currently being handled
   let idleWaiters = [];
   let closePromise = null;
   let i18n = null;
@@ -53,15 +53,15 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
     log,
     router,
     events,
-    db, // { sqlite, pg? } или undefined в тестах без БД
-    modules: { loaded: [], skipped: [], manifests: new Map() }, // заполняет loadModules
+    db, // { sqlite, pg? } or undefined in tests without a DB
+    modules: { loaded: [], skipped: [], manifests: new Map() }, // filled by loadModules
     readBody,
     parseBody,
     get shuttingDown() { return shuttingDown; },
     setUserLoader(fn) { userLoader = fn; },
     get userLoader() { return userLoader; },
     onShutdown(fn) { shutdownHooks.push(fn); },
-    addSitemapProvider(fn) { if (typeof fn !== 'function') throw new TypeError('addSitemapProvider: нужна функция'); sitemapProviders.push(fn); },
+    addSitemapProvider(fn) { if (typeof fn !== 'function') throw new TypeError('addSitemapProvider: a function is required'); sitemapProviders.push(fn); },
     t: (lang, key, params) => (i18n ? i18n.t(lang, key, params) : String(key)),
     hashPassword: (p) => hasher.hash(p),
     verifyPassword: (p, hash) => hasher.verify(p, hash),
@@ -74,8 +74,8 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
   };
 
   /**
-   * Текущий пользователь запроса (через загрузчик auth) или null. Результат запоминается в req.
-   * Нет сессии, нет загрузчика, пользователь не найден или заблокирован: null.
+   * Current request user (via the auth loader) or null. The result is cached on req.
+   * No session, no loader, user not found or blocked: null.
    */
   app.getUser = (req) => {
     if (req._user !== undefined) return Promise.resolve(req._user);
@@ -90,20 +90,20 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
     })();
   };
 
-  /** Включает или выключает модуль (применяется после перезапуска); бросает Error с понятным текстом. */
+  /** Enables or disables a module (takes effect after restart); throws an Error with a clear message. */
   app.setModuleEnabled = (name, enabled) => setModuleEnabled(db.sqlite, app.modules.manifests, name, enabled);
 
-  /** Запись в журнал действий. userId: кто действовал; req даёт адрес клиента. Сбой записи только логируется. */
+  /** Writes to the action log. userId: who acted; req supplies the client address. A write failure is only logged. */
   app.audit = async ({ userId = null, action, target = null, details = null, req = null }) => {
     try {
       await db.sqlite.run('INSERT INTO audit_log (at, user_id, action, target, details, ip) VALUES (?, ?, ?, ?, ?, ?)',
         [Date.now(), userId, String(action), target == null ? null : String(target), details == null ? null : JSON.stringify(details), req ? clientIp(req, config) : null]);
     } catch (err) {
-      log.error('Не удалось записать журнал действий', err);
+      log.error('Failed to write the action log', err);
     }
   };
 
-  /** Загружает словари ядра и загруженных модулей и добавляет папки views модулей. Вызывается после loadModules. */
+  /** Loads core and loaded-module dictionaries and adds module views folders. Called after loadModules. */
   app.initI18n = async () => {
     const modules = app.modules.loaded.map((name) => ({ name, dir: join(config.dirs.modules, name) }));
     views.dirs.push(...modules.map((m) => join(m.dir, 'views')));
@@ -111,8 +111,8 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
   };
 
   /**
-   * Отдаёт HTML-страницу: шаблон view с контекстом data (title и description идут в {{head}}).
-   * В контекст добавляются lang, siteUrl и langs (для переключателя: code, url, current).
+   * Sends an HTML page: template view with context data (title and description go into {{head}}).
+   * lang, siteUrl and langs (for the switcher: code, url, current) are added to the context.
    */
   app.render = async (req, res, view, data = {}, { status = 200 } = {}) => {
     const opts = req.route?.options ?? {};
@@ -128,14 +128,14 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
     const head = buildHead(config, { lang: req.lang, path, title: data.title, description: data.description, langs: opts.langs, localized });
     const html = await views.render(view, ctx, { t: (key, params) => app.t(req.lang, key, params), head });
     const body = Buffer.from(html, 'utf8');
-    // Язык страниц без префикса берётся из cookie: кэши должны это знать.
+    // The language of unprefixed pages comes from a cookie: caches must know this.
     if (!localized) res.setHeader('Vary', 'Cookie');
     res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': body.length, 'Content-Language': req.lang });
     res.end(req.method === 'HEAD' ? undefined : body);
   };
 
   async function sitemaps() {
-    // Параллельные запросы делят один пересчёт; результат живёт SITEMAP_TTL_MS.
+    // Parallel requests share one recomputation; the result lives for SITEMAP_TTL_MS.
     if (sitemapCache && Date.now() - sitemapCache.at < SITEMAP_TTL_MS) return sitemapCache.promise;
     const promise = collectEntries(config, router.routes(), sitemapProviders, log).then((entries) => buildSitemaps(config, entries));
     sitemapCache = { at: Date.now(), promise };
@@ -143,7 +143,7 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
     return promise;
   }
 
-  /** robots.txt, sitemap.xml и sitemap-N.xml: служебные пути без языкового префикса. Возвращает true, если ответ отправлен. */
+  /** robots.txt, sitemap.xml and sitemap-N.xml: service paths without a language prefix. Returns true if a response was sent. */
   async function serveService(req, res, pathname) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return false;
     let type;
@@ -152,7 +152,7 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
       const { files, index } = await sitemaps();
       const n = pathname === '/sitemap.xml' ? 0 : Number(SITEMAP_FILE_RE.exec(pathname)[1]);
       body = n === 0 ? (index ?? files[0]) : (index ? files[n - 1] : undefined);
-      if (body === undefined) return false; // нет такого файла: 404
+      if (body === undefined) return false; // no such file: 404
       type = 'application/xml; charset=utf-8';
     } else return false;
     const buf = Buffer.from(body, 'utf8');
@@ -162,14 +162,14 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
   }
 
 
-  // --- помощники ответа -----------------------------------------------------------------------
+  // --- response helpers -----------------------------------------------------------------------
   function extend(res) {
     res.json = (data, status = 200) => {
       const body = JSON.stringify(data);
       res.writeHead(status, {
         'Content-Type': 'application/json; charset=utf-8',
         'Content-Length': Buffer.byteLength(body),
-        'X-Robots-Tag': 'noindex', // ответы JSON не индексируются
+        'X-Robots-Tag': 'noindex', // JSON responses are not indexed
         'Cache-Control': 'no-store',
       });
       res.end(body);
@@ -180,20 +180,20 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
     };
   }
 
-  // --- маршрут /health ------------------------------------------------------------------------
+  // --- /health route ------------------------------------------------------------------------
   router.get('/health', (req, res) => {
     res.json({ status: shuttingDown ? 'shutting_down' : 'ok', uptime: Math.round(process.uptime()) }, shuttingDown ? 503 : 200);
   }, { lang: false });
 
-  // --- обработка запроса ----------------------------------------------------------------------
+  // --- request handling ----------------------------------------------------------------------
   async function handle(req, res) {
     const started = process.hrtime.bigint();
     const raw = req.url ?? '';
-    let pathname = '[bad url]'; // сырой URL в лог не пишем: в нём может быть query с токеном
+    let pathname = '[bad url]'; // do not log the raw URL: its query may contain a token
     active++;
     res.on('close', () => {
       const ms = Number(process.hrtime.bigint() - started) / 1e6;
-      // close приходит всегда; writableFinished отличает нормальный ответ от обрыва клиентом.
+      // close always fires; writableFinished tells a normal response from a client abort.
       const status = res.writableFinished ? res.statusCode : 'aborted';
       log[pathname === '/health' ? 'debug' : 'info'](`${req.method} ${pathname} ${status} ${ms.toFixed(1)}ms`);
       if (--active === 0) { const w = idleWaiters; idleWaiters = []; w.forEach((fn) => fn()); }
@@ -201,7 +201,7 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-    if (shuttingDown) res.setHeader('Connection', 'close'); // чтобы keep-alive-соединение не пережило остановку
+    if (shuttingDown) res.setHeader('Connection', 'close'); // so a keep-alive connection does not outlive shutdown
     extend(res);
 
     try {
@@ -212,21 +212,21 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
       req.query = parseForm(q < 0 ? '' : raw.slice(q + 1));
 
       if (await serveService(req, res, pathname)) return;
-      // Языковой префикс: дальше работаем с путём без него (req.path), pathname остаётся для лога.
+      // Language prefix: from here we work with the path without it (req.path); pathname stays for the log.
       const r = resolveRequest({ method: req.method, pathname, search: q < 0 ? '' : raw.slice(q), config, router, cookie: req.headers.cookie });
       if (r.type === 'redirect') { res.redirect(r.location, r.status); return; }
       if (r.type === 'notfound') throw new HttpError(404);
       req.lang = r.lang;
       req.path = r.path;
       req.prefixed = r.prefixed === true;
-      // Переключатель языка: открытая страница с префиксом запоминает язык для страниц без префикса (вход, админка).
+      // Language switcher: an opened prefixed page remembers the language for unprefixed pages (login, admin).
       const m = router.match(req.method, req.path);
       if (m.badRequest) throw new HttpError(400);
 
       if (!m.found) {
-        // Статика только для GET и HEAD; несуществующее и 405 различаем по маршрутам пути.
-        // Маршрут вида /:slug на верхнем уровне перехватил бы и статические файлы: так не делаем.
-        // Статика только без языкового префикса: иначе у файла появились бы дубли адресов.
+        // Static files only for GET and HEAD; nonexistent and 405 are told apart by the routes of the path.
+        // A top-level /:slug route would also intercept static files: we do not do that.
+        // Static files only without a language prefix: otherwise a file would get duplicate addresses.
         if (!req.prefixed && await serveStatic(req, res, req.path)) return;
         if (req.method === 'OPTIONS' && m.allow.length) {
           res.writeHead(204, { Allow: [...m.allow, 'OPTIONS'].join(', ') }); res.end(); return;
@@ -238,28 +238,28 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
       const { route, params } = m;
       const o = route.options;
       req.params = params;
-      // Переключатель языка: найденная страница с префиксом запоминает язык для страниц без префикса (вход, админка).
+      // Language switcher: a found prefixed page remembers the language for unprefixed pages (login, admin).
       if (req.prefixed && req.method === 'GET' && cookieValue(req.headers.cookie, 'lang') !== r.lang) {
         res.appendHeader('Set-Cookie', `lang=${r.lang}; Path=/; Max-Age=31536000; SameSite=Lax${isSecure(req, config) ? '; Secure' : ''}`);
       }
       req.route = route;
       if (o.noindex) res.setHeader('X-Robots-Tag', 'noindex');
-      if (o.private) { res.setHeader('Cache-Control', 'no-store'); res.setHeader('Vary', 'Cookie'); } // закрытое не оседает в кэшах и в «назад»
+      if (o.private) { res.setHeader('Cache-Control', 'no-store'); res.setHeader('Vary', 'Cookie'); } // private pages do not stay in caches or in "back"
 
-      // Порядок: CSRF, лимит входа (адрес), вход и роли, и только потом чтение тела.
+      // Order: CSRF, login limit (address), login and roles, and only then reading the body.
       if (BODY_METHODS.has(req.method)) {
         const csrf = checkCsrf(req, config);
-        if (!csrf.ok) { log.warn(`CSRF: ${req.method} ${pathname} отклонён (${csrf.reason})`); throw new HttpError(403, 'Forbidden', { code: 'csrf' }); }
+        if (!csrf.ok) { log.warn(`CSRF: ${req.method} ${pathname} rejected (${csrf.reason})`); throw new HttpError(403, 'Forbidden', { code: 'csrf' }); }
       }
       let guard = null;
       if (o.loginLimit) {
         guard = limiter.begin(app.clientIp(req));
-        req.loginSucceeded = () => guard.succeed(); // обработчик входа вызывает это после проверки пароля; без вызова попытка остаётся неудачей
+        req.loginSucceeded = () => guard.succeed(); // the login handler calls this after checking the password; without the call the attempt stays a failure
       }
       if (o.private || o.roles) {
         const user = await app.getUser(req);
         if (!user) {
-          // Редирект на /login есть только если ядру известен загрузчик пользователей (модуль auth).
+          // The redirect to /login exists only if the core knows a user loader (the auth module).
           if (userLoader && req.method === 'GET' && !isApiPath(pathname)) { res.redirect(`/login?next=${encodeURIComponent(raw)}`, 302); return; }
           throw new HttpError(401);
         }
@@ -270,7 +270,7 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
       req.bodyLimit = o.bodyLimit ?? DEFAULT_BODY_LIMIT;
       if (BODY_METHODS.has(req.method)) {
         const type = bodyType(req);
-        // JSON и формы разбираем сами; прочие типы (multipart) читает обработчик через app.readBody(req, req.bodyLimit).
+        // We parse JSON and forms ourselves; other types (multipart) are read by the handler via app.readBody(req, req.bodyLimit).
         if (type === 'application/json' || type === 'application/x-www-form-urlencoded' || type === '') {
           req.body = await parseBody(req, req.bodyLimit);
         }
@@ -279,19 +279,19 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
       await route.handler(req, res);
     } catch (err) {
       if (!(err instanceof HttpError) || err.status >= 500) log.error(`${req.method} ${pathname}: ${err?.message ?? err}`, err);
-      if (res.writableEnded) return; // ответ уже отправлен, обрезать его destroy-ем нельзя
+      if (res.writableEnded) return; // the response is already sent, it must not be cut off with destroy
       sendError(req, res, err, { pathname });
     }
   }
 
-  // --- сервер ---------------------------------------------------------------------------------
+  // --- server ---------------------------------------------------------------------------------
   const server = http.createServer((req, res) => {
-    handle(req, res).catch((err) => { // сбой самой обработки ошибки: не оставляем запрос висеть
-      log.error('Сбой обработчика запроса', err);
+    handle(req, res).catch((err) => { // the error handling itself failed: do not leave the request hanging
+      log.error('Request handler failure', err);
       res.destroy();
     });
   });
-  // clientError не переопределяем: встроенный обработчик сам отвечает 400, 408 или 431 и закрывает сокет.
+  // We do not override clientError: the built-in handler replies 400, 408 or 431 itself and closes the socket.
   server.requestTimeout = 30_000;
   server.headersTimeout = 15_000;
   server.keepAliveTimeout = KEEP_ALIVE_MS;
@@ -309,11 +309,11 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
   });
 
   /**
-   * Корректное завершение. Порядок важен:
-   * 1) перестаём принимать соединения, 2) ждём активные запросы (не дольше grace),
-   * 3) хуки shutdown в обратном порядке (модуль ws закрывает здесь свои сокеты после upgrade,
-   *    которые http-сервер не считает за соединения), 4) закрываем оставшиеся соединения,
-   * 5) закрываем базы и логи. Повторный вызов возвращает тот же промис.
+   * Graceful shutdown. Order matters:
+   * 1) stop accepting connections, 2) wait for active requests (no longer than grace),
+   * 3) shutdown hooks in reverse order (the ws module closes its post-upgrade sockets here,
+   *    which the http server does not count as connections), 4) close remaining connections,
+   * 5) close databases and logs. A repeated call returns the same promise.
    */
   app.close = ({ grace = GRACE_MS } = {}) => closePromise ??= (async () => {
     shuttingDown = true;
@@ -325,10 +325,10 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
       try {
         await Promise.race([
           hook(),
-          new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('таймаут хука shutdown')), HOOK_TIMEOUT_MS); }),
+          new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('shutdown hook timeout')), HOOK_TIMEOUT_MS); }),
         ]);
       } catch (err) {
-        log.error('Ошибка в хуке shutdown', err);
+        log.error('Error in shutdown hook', err);
       } finally {
         clearTimeout(timer);
       }
@@ -336,7 +336,7 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
     server.closeIdleConnections();
     server.closeAllConnections();
     await serverClosed;
-    await db?.close(); // после хуков: они могут ещё пользоваться базой
+    await db?.close(); // after the hooks: they may still use the database
     await log.close();
   })();
 

@@ -1,5 +1,5 @@
-// Модуль admin: пользователи (блокировка, роль, удаление), журнал действий, состояние модулей.
-// Доступен только роли admin. Все изменения идут через POST (CSRF проверяет ядро) и пишутся в журнал.
+// The admin module: users (block, role, delete), action log, module status.
+// Available to the admin role only. All changes go through POST (the core checks CSRF) and are written to the log.
 
 const PAGE = 50;
 const MESSAGES = new Set(['ok', 'self', 'last_admin', 'not_found', 'bad_role', 'protected', 'module_dep']);
@@ -24,7 +24,7 @@ export default async function register(app) {
   };
   const back = (res, to, msg) => res.redirect(`${to}?msg=${msg}`, 303);
 
-  /** Изменение пользователя: apply(tx, user) возвращает null при успехе или код отказа. Всё в одной транзакции. */
+  /** User change: apply(tx, user) returns null on success or a refusal code. All in one transaction. */
   async function changeUser(req, res, action, { guardSelf = true, apply, details }) {
     const id = Number(req.params.id);
     if (!Number.isSafeInteger(id) || id < 1) return back(res, '/admin', 'not_found');
@@ -32,7 +32,7 @@ export default async function register(app) {
       const user = await tx.get('SELECT id, login, role, blocked FROM users WHERE id = ?', [id]);
       if (!user) return 'not_found';
       if (guardSelf && user.id === req.user.id) return 'self';
-      // Нельзя лишить сайт последнего действующего администратора.
+      // The site must not be left without its last active administrator.
       if (user.role === 'admin' && user.blocked === 0) {
         const others = await tx.get("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND blocked = 0 AND id != ?", [id]);
         if (others.n === 0 && (await apply(tx, user, true))) return 'last_admin';
@@ -63,7 +63,7 @@ export default async function register(app) {
     return changeUser(req, res, 'admin.user.role', {
       details: () => ({ role }),
       apply: async (tx, user, dry) => {
-        if (role !== 'user' && role !== 'admin') return true; // dry тоже: неверная роль отклоняется
+        if (role !== 'user' && role !== 'admin') return true; // dry too: an invalid role is rejected
         if (dry) return role !== 'admin';
         await tx.run('UPDATE users SET role = ? WHERE id = ?', [role, user.id]);
         return false;
@@ -72,7 +72,7 @@ export default async function register(app) {
   }, opts);
 
   router.post('/admin/users/:id/delete', (req, res) => {
-    let gone = null; // логин удалённого пишем в журнал: потом по id его уже не найти
+    let gone = null; // the deleted login goes into the log: it cannot be found by id later
     return changeUser(req, res, 'admin.user.delete', {
     details: () => ({ login: gone }),
     apply: async (tx, user, dry) => { if (dry) return true; gone = user.login; await tx.run('DELETE FROM sessions WHERE user_id = ?', [user.id]); await tx.run('DELETE FROM users WHERE id = ?', [user.id]); return false; },
@@ -107,7 +107,7 @@ export default async function register(app) {
     try {
       await app.setModuleEnabled(name, enable);
     } catch (err) {
-      app.log.warn(`Модуль ${name}: ${err.message}`);
+      app.log.warn(`Module ${name}: ${err.message}`);
       return back(res, '/admin/modules', 'module_dep');
     }
     await app.audit({ userId: req.user.id, action: enable ? 'admin.module.enable' : 'admin.module.disable', target: name, req });

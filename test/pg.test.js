@@ -13,10 +13,10 @@ import { cpSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname } from 'node:path';
 
-const URL_OK = 'postgres://user:secret@localhost:5432/app';
+const URL_OK = 'postgres://user:hunter2@localhost:5432/app';
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-/** Подмена пакета pg: записывает запросы, ответы задаёт обработчик handler(sql, params). */
+/** A stand-in for the pg package: records queries, responses come from handler(sql, params). */
 function fakePg(handler = () => ({ rows: [], rowCount: 0 })) {
   const log = { queries: [], released: [], ended: 0, pools: [] };
   class Client {
@@ -35,12 +35,12 @@ function fakePg(handler = () => ({ rows: [], rowCount: 0 })) {
   return { module: { Pool }, log };
 }
 
-test('redactUrl скрывает пароль и имя пользователя', () => {
-  assert.equal(redactUrl(URL_OK).includes('secret'), false);
-  assert.equal(redactUrl('мусор'), '[postgres url]');
+test('redactUrl hides the password and the user name', () => {
+  assert.equal(redactUrl(URL_OK).includes('hunter2'), false);
+  assert.equal(redactUrl('garbage'), '[postgres url]');
 });
 
-test('PG_URL: проверка в конфиге', () => {
+test('PG_URL: validation in the config', () => {
   const cfg = (PG_URL) => loadConfig({ root: 'x', file: null, env: { PORT: '3000', PG_URL } });
   assert.equal(cfg(URL_OK).pgUrl, URL_OK);
   assert.equal(cfg('postgresql://h/db').pgUrl, 'postgresql://h/db');
@@ -48,7 +48,7 @@ test('PG_URL: проверка в конфиге', () => {
   for (const bad of ['mysql://h/db', 'http://h', 'postgres://', 'postgres://h /db']) assert.throws(() => cfg(bad), ConfigError, bad);
 });
 
-test('pg: run, get, all, exec; lastId только из RETURNING id', async () => {
+test('pg: run, get, all, exec; lastId only from RETURNING id', async () => {
   const { module, log } = fakePg((sql) => (/RETURNING id/i.test(sql) ? { rows: [{ id: '42' }], rowCount: 1 } : /SELECT x/.test(sql) ? { rows: [{ x: 1 }, { x: 2 }], rowCount: 2 } : { rows: [], rowCount: 3 }));
   const db = await openPg(URL_OK, { pgModule: module });
   assert.equal(db.dialect, 'pg');
@@ -58,15 +58,15 @@ test('pg: run, get, all, exec; lastId только из RETURNING id', async () 
   assert.deepEqual(await db.all('SELECT x FROM t'), [{ x: 1 }, { x: 2 }]);
   assert.equal(await db.get('SELECT 1'), undefined);
   await db.exec('CREATE TABLE a (x); CREATE TABLE b (y);');
-  assert.equal(log.queries.at(-1).params, undefined, 'exec без параметров: простой протокол, несколько операторов');
+  assert.equal(log.queries.at(-1).params, undefined, 'exec without parameters: simple protocol, several statements');
   assert.equal(log.pools[0].opts.connectionString, URL_OK);
   await db.close();
   await db.close();
   assert.equal(log.ended, 1);
-  await assert.rejects(db.get('SELECT 1'), /закрыта/);
+  await assert.rejects(db.get('SELECT 1'), /closed/);
 });
 
-test('pg: недопустимые параметры отклоняются до запроса', async () => {
+test('pg: invalid parameters are rejected before the query', async () => {
   const { module, log } = fakePg();
   const db = await openPg(URL_OK, { pgModule: module });
   const before = log.queries.length;
@@ -77,31 +77,31 @@ test('pg: недопустимые параметры отклоняются д�
   await db.close();
 });
 
-test('pg: транзакция коммитится, откатывается, объект tx после конца недоступен', async () => {
+test('pg: a transaction commits, rolls back, the tx object is unavailable after the end', async () => {
   const { module, log } = fakePg();
   const db = await openPg(URL_OK, { pgModule: module });
   let leaked;
   const r = await db.tx(async (tx) => { leaked = tx; await tx.run('INSERT INTO t VALUES ($1)', [1]); return 'ok'; });
   assert.equal(r, 'ok');
   assert.deepEqual(log.queries.filter((q) => q.via === 'client').map((q) => q.sql), ['BEGIN', 'INSERT INTO t VALUES ($1)', 'COMMIT']);
-  assert.throws(() => leaked.run('SELECT 1'), /после завершения/);
+  assert.throws(() => leaked.run('SELECT 1'), /after the transaction finished/);
 
   log.queries.length = 0;
-  await assert.rejects(db.tx(async (tx) => { await tx.run('INSERT INTO t VALUES (1)'); throw new Error('сбой'); }), /сбой/);
+  await assert.rejects(db.tx(async (tx) => { await tx.run('INSERT INTO t VALUES (1)'); throw new Error('failure'); }), /failure/);
   assert.deepEqual(log.queries.map((q) => q.sql), ['BEGIN', 'INSERT INTO t VALUES (1)', 'ROLLBACK']);
-  assert.deepEqual(log.released, [undefined, undefined], 'соединения вернулись в пул');
+  assert.deepEqual(log.released, [undefined, undefined], 'connections returned to the pool');
   await db.close();
 });
 
-test('pg: если ROLLBACK не удался, соединение уничтожается, а не возвращается в пул', async () => {
-  const { module, log } = fakePg((sql) => { if (sql === 'ROLLBACK') throw new Error('обрыв'); return { rows: [], rowCount: 0 }; });
+test('pg: if ROLLBACK fails, the connection is destroyed rather than returned to the pool', async () => {
+  const { module, log } = fakePg((sql) => { if (sql === 'ROLLBACK') throw new Error('dropped'); return { rows: [], rowCount: 0 }; });
   const db = await openPg(URL_OK, { pgModule: module });
-  await assert.rejects(db.tx(async () => { throw new Error('сбой'); }), /сбой/);
+  await assert.rejects(db.tx(async () => { throw new Error('failure'); }), /failure/);
   assert.deepEqual(log.released, [true]);
   await db.close();
 });
 
-test('pg: ошибка соединения в пуле логируется и не роняет процесс; недоступный сервер даёт понятную ошибку без пароля', async () => {
+test('pg: a pool connection error is logged and does not crash the process; an unreachable server gives a clear error without the password', async () => {
   const errors = [];
   const { module, log } = fakePg();
   await openPg(URL_OK, { pgModule: module, log: { error: (m) => errors.push(m) } });
@@ -109,15 +109,15 @@ test('pg: ошибка соединения в пуле логируется и 
   assert.match(errors[0], /idle client died/);
 
   const down = fakePg(() => { throw new Error('ECONNREFUSED'); });
-  await assert.rejects(openPg(URL_OK, { pgModule: down.module }), (e) => /Не удалось подключиться/.test(e.message) && !e.message.includes('secret') && /ECONNREFUSED/.test(e.message));
-  assert.equal(down.log.ended, 1, 'пул закрыт после неудачи');
+  await assert.rejects(openPg(URL_OK, { pgModule: down.module }), (e) => /Could not connect/.test(e.message) && !e.message.includes('hunter2') && /ECONNREFUSED/.test(e.message));
+  assert.equal(down.log.ended, 1, 'the pool is closed after the failure');
 });
 
-test('pg: без установленного пакета понятная подсказка', async () => {
-  await assert.rejects(openPg(URL_OK), /Пакет pg не установлен|ECONN|Не удалось подключиться/);
+test('pg: a clear hint when the package is not installed', async () => {
+  await assert.rejects(openPg(URL_OK), /The pg package is not installed|ECONN|Could not connect/);
 });
 
-test('миграции в Postgres берут консультативную блокировку и используют $1', async () => {
+test('Postgres migrations take an advisory lock and use $1', async () => {
   const applied = new Set();
   const { module, log } = fakePg((sql, params) => {
     if (/SELECT version FROM schema_migrations/.test(sql)) return { rows: [...applied].map((v) => ({ version: v })), rowCount: applied.size };
@@ -134,18 +134,18 @@ test('миграции в Postgres берут консультативную б�
     const done = await runMigrations(db, { module: 'm', dir: join(dir, 'migrations') });
     assert.deepEqual(done, ['001_init.sql']);
     const sqls = log.queries.map((q) => q.sql);
-    assert.ok(sqls.some((s) => /pg_advisory_xact_lock/.test(s)), 'блокировка взята');
+    assert.ok(sqls.some((s) => /pg_advisory_xact_lock/.test(s)), 'the lock was taken');
     const lockIdx = sqls.findIndex((s) => /pg_advisory_xact_lock/.test(s));
-    assert.ok(lockIdx < sqls.findIndex((s) => /CREATE TABLE m_item/.test(s)), 'блокировка раньше самой миграции');
+    assert.ok(lockIdx < sqls.findIndex((s) => /CREATE TABLE m_item/.test(s)), 'the lock comes before the migration itself');
     assert.ok(sqls.some((s) => /module = \$1 AND version = \$2/.test(s)));
-    assert.deepEqual(await runMigrations(db, { module: 'm', dir: join(dir, 'migrations') }), [], 'повтор ничего не применяет');
+    assert.deepEqual(await runMigrations(db, { module: 'm', dir: join(dir, 'migrations') }), [], 'a repeat applies nothing');
   } finally {
     rmSync(dir, { recursive: true, force: true });
     await db.close();
   }
 });
 
-test('openDatabases: при PG_URL подключает db.pg, закрывает обе базы; сбой Postgres закрывает SQLite', async () => {
+test('openDatabases: with PG_URL connects db.pg, closes both databases; a Postgres failure closes SQLite', async () => {
   const root = mkdtempSync(join(tmpdir(), 'nbs-pgdb-'));
   try {
     const { module, log } = fakePg();
@@ -155,8 +155,8 @@ test('openDatabases: при PG_URL подключает db.pg, закрывае�
     await db.close();
     assert.equal(log.ended, 1);
 
-    const down = fakePg(() => { throw new Error('нет связи'); });
-    await assert.rejects(openDatabases(config, { info() {}, error() {} }, { pgModule: down.module }), /Не удалось подключиться/);
+    const down = fakePg(() => { throw new Error('no connection'); });
+    await assert.rejects(openDatabases(config, { info() {}, error() {} }, { pgModule: down.module }), /Could not connect/);
 
     const noPg = loadConfig({ root, file: null, env: { PORT: '3000' } });
     const plain = await openDatabases(noPg, { info() {} });
@@ -167,7 +167,7 @@ test('openDatabases: при PG_URL подключает db.pg, закрывае�
   }
 });
 
-test('мастер: PG_URL из флага устанавливает pg и подключается; пароль в вывод не попадает', async () => {
+test('wizard: PG_URL from a flag installs pg and connects; the password does not reach the output', async () => {
   const root = mkdtempSync(join(tmpdir(), 'nbs-pgwiz-'));
   try {
     cpSync(join(REPO, '.env.example'), join(root, '.env.example'));
@@ -180,25 +180,25 @@ test('мастер: PG_URL из флага устанавливает pg и по
     const code = await main(['--yes', `--pg-url=${URL_OK}`, '--port=8085'], { root, env: {}, stdin: new PassThrough(), stdout, deps });
     assert.equal(code, 0, out.join(''));
     assert.deepEqual(added, ['pg@8']);
-    assert.equal(out.join('').includes('secret'), false);
+    assert.equal(out.join('').includes('hunter2'), false);
     assert.equal(existsSync(join(root, '.env')), true);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });
 
-test('pg: ошибка соединения посреди транзакции не роняет процесс и не возвращает соединение в пул', async () => {
+test('pg: a connection error in the middle of a transaction does not crash the process and does not return the connection to the pool', async () => {
   const errors = [];
   const { module, log } = fakePg();
   const db = await openPg(URL_OK, { pgModule: module, log: { error: (m) => errors.push(m) } });
-  await db.tx(async () => { log.clientHandlers.error(new Error('связь оборвалась')); });
-  assert.match(errors[0], /связь оборвалась/);
+  await db.tx(async () => { log.clientHandlers.error(new Error('connection lost')); });
+  assert.match(errors[0], /connection lost/);
   assert.deepEqual(log.released, [true]);
-  assert.equal(log.clientOff, 'error', 'слушатель снят');
+  assert.equal(log.clientOff, 'error', 'the listener was removed');
   await db.close();
 });
 
-test('миграции в Postgres сбрасывают statement_timeout внутри транзакции', async () => {
+test('Postgres migrations reset statement_timeout inside the transaction', async () => {
   const { module, log } = fakePg((sql) => ({ rows: [], rowCount: 0 }));
   const db = await openPg(URL_OK, { pgModule: module });
   const dir = mkdtempSync(join(tmpdir(), 'nbs-pgto-'));

@@ -1,22 +1,22 @@
-// Чтение .env и настроек. Переменные окружения процесса сильнее файла .env.
+// Reading .env and settings. Process environment variables take precedence over the .env file.
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export class ConfigError extends Error {
   constructor(problems) {
-    super('Ошибки в настройках:\n- ' + problems.join('\n- '));
+    super('Configuration errors:\n- ' + problems.join('\n- '));
     this.name = 'ConfigError';
     this.problems = problems;
   }
 }
 
-// Коды, которые совпали бы со служебным первым сегментом пути.
+// Codes that would collide with a reserved first path segment.
 const RESERVED_LANGS = new Set(['api']);
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 
-/** Разбор текста .env в объект. Без подстановок переменных и многострочных значений. */
+/** Parses .env text into an object. No variable substitution and no multi-line values. */
 export function parseEnv(text) {
   const out = {};
   for (let line of String(text).replace(/^﻿/, '').split(/\r?\n/)) {
@@ -30,10 +30,10 @@ export function parseEnv(text) {
     let value = line.slice(eq + 1).trim();
     const quote = value[0];
     if ((quote === '"' || quote === "'") && value.indexOf(quote, 1) > 0) {
-      // Значение в кавычках: всё до закрывающей кавычки, хвост (комментарий) отбрасываем.
+      // Quoted value: everything up to the closing quote; the tail (a comment) is dropped.
       value = value.slice(1, value.indexOf(quote, 1));
     } else {
-      // Без кавычек: комментарий начинается с « #».
+      // Unquoted: a comment starts at " #".
       const hash = value.search(/\s#/);
       if (hash >= 0) value = value.slice(0, hash).trimEnd();
     }
@@ -52,12 +52,12 @@ function readEnvFile(path) {
 }
 
 /**
- * Собирает настройки. Параметры (для тестов и setup.js): root, env (вместо process.env), file (имя файла; null: не читать).
- * Пустая строка в окружении считается «не задано».
- * requireSecret: в production пустой SESSION_SECRET — ошибка (setup.js передаёт false: секрета там ещё нет).
+ * Builds the settings. Parameters (for tests and setup.js): root, env (instead of process.env), file (file name; null: do not read).
+ * An empty string in the environment counts as "not set".
+ * requireSecret: in production an empty SESSION_SECRET is an error (setup.js passes false: there is no secret yet).
  */
 export function loadConfig({ root = ROOT, env = process.env, file = '.env', requireSecret = true } = {}) {
-  const merged = { ...(file === null ? {} : readEnvFile(join(root, file))) }; // file: null, файл не читаем
+  const merged = { ...(file === null ? {} : readEnvFile(join(root, file))) }; // file: null, do not read the file
   for (const [k, v] of Object.entries(env)) if (v !== undefined && v !== '') merged[k] = v;
 
   const problems = [];
@@ -67,7 +67,7 @@ export function loadConfig({ root = ROOT, env = process.env, file = '.env', requ
     if (raw === undefined) return def;
     const n = Number(raw);
     if (!/^\d+$/.test(raw) || n < min || n > max) {
-      problems.push(`${key}: нужно целое число от ${min} до ${max}, получено «${raw}»`);
+      problems.push(`${key}: an integer from ${min} to ${max}, got "${raw}"`);
       return def;
     }
     return n;
@@ -76,50 +76,50 @@ export function loadConfig({ root = ROOT, env = process.env, file = '.env', requ
   const nodeEnv = str('NODE_ENV', 'development');
   const port = int('PORT', 3000, 0, 65535);
 
-  // При PORT=0 (случайный порт, тесты) адрес по умолчанию не вычисляется: SITE_URL обязателен.
+  // With PORT=0 (random port, tests) the default address is not computed: SITE_URL is required.
   let siteUrl = str('SITE_URL', port > 0 ? `http://localhost:${port}` : '');
   if (!siteUrl) {
-    problems.push('SITE_URL: при PORT=0 адрес сайта нужно задать явно');
+    problems.push('SITE_URL: with PORT=0 the site address must be set explicitly');
   } else {
     try {
       const u = new URL(siteUrl);
-      if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('схема');
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('scheme');
       siteUrl = u.origin + (u.pathname === '/' ? '' : u.pathname.replace(/\/$/, ''));
     } catch {
-      problems.push(`SITE_URL: нужен адрес http:// или https://, получено «${siteUrl}»`);
+      problems.push(`SITE_URL: an http:// or https:// address is required, got "${siteUrl}"`);
     }
   }
 
   const langs = str('LANGS', 'en').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
   if (!langs.length || langs.some((l) => !/^[a-z]{2,3}$/.test(l)) || new Set(langs).size !== langs.length) {
-    problems.push('LANGS: список уникальных кодов языков через запятую, например lt,en,ru');
+    problems.push('LANGS: a comma-separated list of unique language codes, for example lt,en,ru');
   }
   const reserved = langs.filter((l) => RESERVED_LANGS.has(l));
-  if (reserved.length) problems.push(`LANGS: коды ${reserved.join(', ')} зарезервированы под служебные пути`);
+  if (reserved.length) problems.push(`LANGS: codes ${reserved.join(', ')} are reserved for service paths`);
   const defaultLang = str('DEFAULT_LANG', langs[0] ?? 'en').toLowerCase();
-  if (!langs.includes(defaultLang)) problems.push(`DEFAULT_LANG: «${defaultLang}» нет в LANGS`);
+  if (!langs.includes(defaultLang)) problems.push(`DEFAULT_LANG: "${defaultLang}" is not in LANGS`);
 
   const cookieRaw = str('COOKIE_SECURE', '');
-  let cookieSecure = null; // null: определяется по X-Forwarded-Proto при TRUST_PROXY
+  let cookieSecure = null; // null: determined from X-Forwarded-Proto when TRUST_PROXY is set
   if (cookieRaw) {
-    if (!['true', 'false'].includes(cookieRaw.toLowerCase())) problems.push('COOKIE_SECURE: true, false или пусто');
+    if (!['true', 'false'].includes(cookieRaw.toLowerCase())) problems.push('COOKIE_SECURE: true, false or empty');
     else cookieSecure = cookieRaw.toLowerCase() === 'true';
   }
 
   const sessionSecret = str('SESSION_SECRET', '');
   if (requireSecret && nodeEnv === 'production' && !sessionSecret) {
-    problems.push('SESSION_SECRET: в production нужен непустой секрет (его создаёт node setup.js)');
+    problems.push('SESSION_SECRET: production requires a non-empty secret (node setup.js creates it)');
   }
 
   const pgUrl = str('PG_URL', '');
-  if (pgUrl && !/^postgres(?:ql)?:\/\/[^\s]+$/.test(pgUrl)) problems.push('PG_URL: адрес вида postgres://пользователь:пароль@хост:5432/база или пусто');
+  if (pgUrl && !/^postgres(?:ql)?:\/\/[^\s]+$/.test(pgUrl)) problems.push('PG_URL: an address like postgres://user:password@host:5432/database or empty');
 
   const cfg = {
     root,
     nodeEnv,
     isProd: nodeEnv === 'production',
     port,
-    host: str('HOST', ''), // пусто: все интерфейсы; за прокси лучше 127.0.0.1
+    host: str('HOST', ''), // empty: all interfaces; behind a proxy 127.0.0.1 is better
     siteUrl,
     langs,
     defaultLang,

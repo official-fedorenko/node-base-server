@@ -1,11 +1,11 @@
-// Входной файл: без статических импортов, чтобы проверка версии Node
-// и подавление ExperimentalWarning сработали до загрузки основного кода (node:sqlite).
+// Entry file: no static imports, so that the Node version check
+// and the ExperimentalWarning suppression run before the main code (node:sqlite) is loaded.
 
 const MIN_MAJOR = 24;
 
 const major = Number(process.versions.node.split('.')[0]);
 if (major < MIN_MAJOR) {
-  console.error(`Нужен Node ${MIN_MAJOR} или новее, сейчас ${process.versions.node}.`);
+  console.error(`Node ${MIN_MAJOR} or newer is required, current version is ${process.versions.node}.`);
   process.exit(1);
 }
 

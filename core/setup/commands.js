@@ -1,4 +1,4 @@
-// Команды setup.js, работающие с модулями: add, install, update, remove, list, backup.
+// setup.js commands that work with modules: add, install, update, remove, list, backup.
 import { mkdir, rename, rm, writeFile, readFile, stat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -12,35 +12,35 @@ import { backupSqlite } from './backup.js';
 const TEMPLATE_MODULES = new Set(['auth', 'admin']);
 const YES = new Set(['y', 'yes', 'д', 'да']);
 
-const WARNING = 'ВНИМАНИЕ: модуль выполняет чужой код с теми же правами, что и сервер, и может читать .env и базу данных.\nУстанавливайте только модули, которым доверяете.';
+const WARNING = 'WARNING: a module runs third-party code with the same privileges as the server and can read .env and the database.\nInstall only modules you trust.';
 
 export class CommandError extends Error {}
 
-/** Контекст команды: config, db, out, prompt, flags, coreVersion, deps (git и npm, подменяются в тестах). */
+/** Command context: config, db, out, prompt, flags, coreVersion, deps (git and npm, replaced in tests). */
 const depsOf = (ctx) => ({ git: ctx.deps?.git ?? realGit, npm: ctx.deps?.npm ?? realNpm });
 
 async function confirm(ctx, question) {
   if (ctx.flags.yes) return true;
   const answer = await ctx.prompt(`${question} (yes/no)`, { def: 'no' });
-  if (answer === null) throw new CommandError('Нужно подтверждение: запустите команду в терминале или добавьте флаг --yes');
+  if (answer === null) throw new CommandError('Confirmation required: run the command in a terminal or add the --yes flag');
   return YES.has(String(answer).trim().toLowerCase());
 }
 
-const tmpName = (prefix) => `.${prefix}-${randomBytes(6).toString('hex')}`; // папки с точкой загрузчик модулей пропускает
+const tmpName = (prefix) => `.${prefix}-${randomBytes(6).toString('hex')}`; // the module loader skips folders starting with a dot
 
 async function readManifestAt(dir) {
   let raw;
   try {
     const file = join(dir, 'module.json');
-    if ((await stat(file)).size > 100 * 1024) throw new ManifestError(['module.json слишком большой']);
+    if ((await stat(file)).size > 100 * 1024) throw new ManifestError(['module.json is too large']);
     raw = JSON.parse((await readFile(file, 'utf8')).replace(/^﻿/, ''));
   } catch (e) {
-    throw e instanceof ManifestError ? e : new ManifestError([e.code === 'ENOENT' ? 'в репозитории нет module.json' : `module.json: ${e.message}`]);
+    throw e instanceof ManifestError ? e : new ManifestError([e.code === 'ENOENT' ? 'the repository has no module.json' : `module.json: ${e.message}`]);
   }
   return validateManifest(raw, raw !== null && typeof raw === 'object' ? raw.name : undefined);
 }
 
-/** Скачивает модуль во временную папку. by: { tag } | { sha }. Возвращает { dir, manifest, sha, tag }. */
+/** Downloads a module into a temporary folder. by: { tag } | { sha }. Returns { dir, manifest, sha, tag }. */
 async function fetchModule(ctx, tmpRoot, url, by) {
   const { git } = depsOf(ctx);
   const dir = join(tmpRoot, 'pkg');
@@ -50,28 +50,28 @@ async function fetchModule(ctx, tmpRoot, url, by) {
   else {
     if (!tag) {
       const tags = await git.lsRemoteTags(url);
-      tag = latestTag(tags.map((t) => t.name)) ?? null; // тегов нет: берём HEAD
+      tag = latestTag(tags.map((t) => t.name)) ?? null; // no tags: take HEAD
     }
     sha = await git.clone(url, tag, dir);
   }
   return { dir, manifest: await readManifestAt(dir), sha, tag };
 }
 
-/** Проблемы совместимости нового модуля или новой версии. installed: Map(name -> manifest) без самого модуля. */
+/** Compatibility problems of a new module or a new version. installed: Map(name -> manifest) without the module itself. */
 function compatibilityProblems(manifest, { coreVersion, installed, config, enabled }) {
   const problems = [];
-  if (!satisfies(coreVersion, manifest.core)) problems.push(`нужно ядро ${manifest.core}, а версия ядра ${coreVersion}`);
+  if (!satisfies(coreVersion, manifest.core)) problems.push(`requires core ${manifest.core}, but the core version is ${coreVersion}`);
   for (const [dep, range] of Object.entries(manifest.requires)) {
     const m = installed.get(dep);
-    if (!m) problems.push(`требуется модуль «${dep}» ${range}, он не установлен`);
-    else if (!satisfies(m.version, range)) problems.push(`требуется «${dep}» ${range}, установлена ${m.version}`);
-    else if (enabled.get(dep) === false) problems.push(`модуль «${dep}» выключен`);
+    if (!m) problems.push(`requires module "${dep}" ${range}, which is not installed`);
+    else if (!satisfies(m.version, range)) problems.push(`requires "${dep}" ${range}, installed ${m.version}`);
+    else if (enabled.get(dep) === false) problems.push(`module "${dep}" is disabled`);
   }
-  if (manifest.db.includes('pg') && !manifest.db.includes('sqlite') && !config.pgUrl) problems.push('нужен Postgres (PG_URL не задан)');
-  // От нового модуля могут зависеть уже установленные.
+  if (manifest.db.includes('pg') && !manifest.db.includes('sqlite') && !config.pgUrl) problems.push('Postgres is required (PG_URL is not set)');
+  // Already installed modules may depend on the new one.
   for (const m of installed.values()) {
     const need = m.requires[manifest.name];
-    if (need && !satisfies(manifest.version, need)) problems.push(`«${m.name}» требует «${manifest.name}» ${need}, а версия ${manifest.version}`);
+    if (need && !satisfies(manifest.version, need)) problems.push(`"${m.name}" requires "${manifest.name}" ${need}, but the version is ${manifest.version}`);
   }
   return problems;
 }
@@ -82,12 +82,12 @@ async function state(ctx) {
   return { installed: new Map([...manifests].map(([n, v]) => [n, v.manifest])), enabled };
 }
 
-/** npm-пакеты модуля: package.json только из module.json (репозиторный перезаписывается), установка, точные версии. */
+/** Module npm packages: package.json comes only from module.json (the repository one is overwritten), install, exact versions. */
 async function installNpm(ctx, dir, manifest, exact) {
   const names = Object.keys(manifest.npm);
   if (!names.length) { await rm(join(dir, 'package.json'), { force: true }); return {}; }
   const dependencies = exact ?? manifest.npm;
-  await rm(join(dir, '.npmrc'), { force: true }); // чужие настройки npm (реестр, подстановки из окружения) не применяем
+  await rm(join(dir, '.npmrc'), { force: true }); // third-party npm settings (registry, environment substitutions) are not applied
   await writeFile(join(dir, 'package.json'), JSON.stringify({ private: true, type: 'module', dependencies }, null, 2) + '\n');
   await depsOf(ctx).npm.install(dir);
   const versions = {};
@@ -105,20 +105,20 @@ async function applyMigrations(ctx, dir, manifest) {
   return applied;
 }
 
-// Миграции, применённые к моменту сбоя (в том числе до упавшей), читаются из таблицы версий.
+// Migrations applied by the time of the failure (including those before the failed one) are read from the versions table.
 async function failMessage(ctx, err, name) {
   let applied = [];
-  try { applied = (await ctx.db.sqlite.all('SELECT name FROM schema_migrations WHERE module = ? ORDER BY version', [name])).map((r) => r.name); } catch { /* таблицы может не быть */ }
-  return `${err.message}${applied.length ? `\nМиграции модуля применены (таблицы остались в базе): ${applied.join(', ')}` : ''}`;
+  try { applied = (await ctx.db.sqlite.all('SELECT name FROM schema_migrations WHERE module = ? ORDER BY version', [name])).map((r) => r.name); } catch { /* the table may not exist */ }
+  return `${err.message}${applied.length ? `\nModule migrations were applied (the tables remain in the database): ${applied.join(', ')}` : ''}`;
 }
 
 // --- add -------------------------------------------------------------------------------------
 export async function cmdAdd(ctx, args) {
   const { out, config } = ctx;
-  if (args.length !== 1) throw new CommandError('Использование: node setup.js add https://github.com/<владелец>/<репозиторий>[@тег]');
+  if (args.length !== 1) throw new CommandError('Usage: node setup.js add https://github.com/<owner>/<repository>[@tag]');
   const { url, tag } = parseSource(args[0]);
   out(WARNING);
-  if (!(await confirm(ctx, `Установить модуль из ${url}${tag ? `@${tag}` : ''}?`))) { out('Отменено.'); return 1; }
+  if (!(await confirm(ctx, `Install the module from ${url}${tag ? `@${tag}` : ''}?`))) { out('Cancelled.'); return 1; }
 
   const modulesDir = config.dirs.modules;
   await mkdir(modulesDir, { recursive: true });
@@ -132,10 +132,10 @@ export async function cmdAdd(ctx, args) {
     const { manifest } = got;
     const name = manifest.name;
     nameOf = name;
-    if (TEMPLATE_MODULES.has(name) || lock.modules[name] || await exists(join(modulesDir, name))) throw new CommandError(`Имя «${name}» уже занято`);
+    if (TEMPLATE_MODULES.has(name) || lock.modules[name] || await exists(join(modulesDir, name))) throw new CommandError(`The name "${name}" is already taken`);
     const st = await state(ctx);
     const problems = compatibilityProblems(manifest, { coreVersion: ctx.coreVersion, installed: st.installed, config, enabled: st.enabled });
-    if (problems.length) throw new CommandError(`Модуль «${name}» не подходит:\n- ${problems.join('\n- ')}`);
+    if (problems.length) throw new CommandError(`Module "${name}" is not suitable:\n-${problems.join('\n- ')}`);
 
     target = join(modulesDir, name);
     await rename(got.dir, target);
@@ -143,15 +143,15 @@ export async function cmdAdd(ctx, args) {
     await applyMigrations(ctx, target, manifest);
     await ctx.db.sqlite.run('INSERT INTO modules (name, enabled, version, updated_at) VALUES (?, 1, ?, ?) ON CONFLICT(name) DO UPDATE SET enabled = 1, version = excluded.version, updated_at = excluded.updated_at', [name, manifest.version, Date.now()]);
     lock.modules[name] = { url, tag: got.tag, sha: got.sha, version: manifest.version, npm: npmVersions };
-    await writeLock(config.root, lock); // последним: сбой записи lock откатывается вместе с остальным
-    out(`Модуль «${name}» ${manifest.version} установлен${got.tag ? ` (тег ${got.tag})` : ' (HEAD, тегов нет)'}. Перезапустите сервер.`);
+    await writeLock(config.root, lock); // last: a lock write failure is rolled back together with everything else
+    out(`Module "${name}" ${manifest.version} installed${got.tag ? ` (tag ${got.tag})` : ' (HEAD, no tags)'}. Restart the server.`);
     return 0;
   } catch (err) {
     if (target) {
       await rm(target, { recursive: true, force: true, maxRetries: 3 });
       await ctx.db.sqlite.run('DELETE FROM modules WHERE name = ?', [nameOf]).catch(() => {});
     }
-    throw new CommandError(await failMessage(ctx, err, nameOf) + (target ? '\nУстановка отменена, папка модуля удалена.' : ''));
+    throw new CommandError(await failMessage(ctx, err, nameOf) + (target ? '\nInstallation cancelled, the module folder was removed.' : ''));
   } finally {
     await rm(tmp, { recursive: true, force: true, maxRetries: 3 });
   }
@@ -164,10 +164,10 @@ export async function cmdInstall(ctx) {
   const names = Object.keys(lock.modules);
   const modulesDir = config.dirs.modules;
   await mkdir(modulesDir, { recursive: true });
-  // Корневые зависимости (pg), если Postgres выбран и пакет записан в package.json.
+  // Root dependencies (pg), if Postgres is selected and the package is listed in package.json.
   const rootPkg = JSON.parse(await readFile(join(config.root, 'package.json'), 'utf8'));
   if (rootPkg.dependencies && Object.keys(rootPkg.dependencies).length && !(await exists(join(config.root, 'node_modules', 'pg')))) {
-    out('Устанавливаю корневые зависимости (pg)...');
+    out('Installing root dependencies (pg)...');
     await depsOf(ctx).npm.install(config.root, { lock: true });
   }
   let installedCount = 0;
@@ -175,9 +175,9 @@ export async function cmdInstall(ctx) {
   for (const name of names) if (!(await exists(join(modulesDir, name)))) todo.push(name);
   if (todo.length) {
     out(WARNING);
-    out('По modules.lock будут установлены:');
+    out('Will be installed from modules.lock:');
     for (const name of todo) { const e = lock.modules[name]; out(`  ${name}  ${e.url}${e.tag ? `@${e.tag}` : ''}  ${e.sha}`); }
-    if (!(await confirm(ctx, 'Продолжить?'))) { out('Отменено.'); return 1; }
+    if (!(await confirm(ctx, 'Continue?'))) { out('Cancelled.'); return 1; }
   }
   for (const name of todo) {
     const e = lock.modules[name];
@@ -186,26 +186,26 @@ export async function cmdInstall(ctx) {
     let target = null;
     try {
       const got = await fetchModule(ctx, tmp, e.url, { sha: e.sha });
-      if (got.manifest.name !== name || got.manifest.version !== e.version) throw new CommandError(`в репозитории «${got.manifest.name}» ${got.manifest.version}, а в modules.lock «${name}» ${e.version}`);
+      if (got.manifest.name !== name || got.manifest.version !== e.version) throw new CommandError(`the repository has "${got.manifest.name}" ${got.manifest.version}, but modules.lock has "${name}" ${e.version}`);
       target = join(modulesDir, name);
       await rename(got.dir, target);
       await installNpm(ctx, target, got.manifest, Object.keys(e.npm).length ? e.npm : undefined);
       installedCount++;
-      out(`Установлен «${name}» ${e.version}`);
+      out(`Installed "${name}" ${e.version}`);
     } catch (err) {
       if (target) await rm(target, { recursive: true, force: true, maxRetries: 3 });
-      throw new CommandError(`«${name}»: ${err.message}`);
+      throw new CommandError(`"${name}": ${err.message}`);
     } finally {
       await rm(tmp, { recursive: true, force: true, maxRetries: 3 });
     }
   }
-  // Таблица modules: все найденные модули (миграции применит сервер при старте).
+  // The modules table: all found modules (the server applies migrations at startup).
   const { installed } = await state(ctx);
   const now = Date.now();
   for (const m of installed.values()) {
     await ctx.db.sqlite.run('INSERT INTO modules (name, enabled, version, updated_at) VALUES (?, 1, ?, ?) ON CONFLICT(name) DO UPDATE SET version = excluded.version, updated_at = excluded.updated_at', [m.name, m.version, now]);
   }
-  out(installedCount ? `Готово: установлено модулей ${installedCount}.` : 'Все модули из modules.lock уже на месте.');
+  out(installedCount ? `Done: ${installedCount} module(s) installed.` : 'All modules from modules.lock are already in place.');
   return 0;
 }
 
@@ -214,25 +214,25 @@ export async function cmdUpdate(ctx, args) {
   const { out, config } = ctx;
   const lock = await readLock(config.root);
   const names = args.length ? args : Object.keys(lock.modules);
-  if (args.length > 1) throw new CommandError('Использование: node setup.js update [имя]');
-  if (!names.length) { out('Внешних модулей нет: обновлять нечего.'); return 0; }
+  if (args.length > 1) throw new CommandError('Usage: node setup.js update [name]');
+  if (!names.length) { out('There are no external modules: nothing to update.'); return 0; }
   let code = 0;
   for (const name of names) {
     const e = lock.modules[name];
-    if (!e) throw new CommandError(TEMPLATE_MODULES.has(name) ? `«${name}» входит в шаблон и обновляется вместе с ядром, а не командой update` : `Модуль «${name}» не установлен командой add`);
+    if (!e) throw new CommandError(TEMPLATE_MODULES.has(name) ? `"${name}" is part of the template and is updated together with the core, not by the update command` : `Module "${name}" was not installed with the add command`);
     const git = depsOf(ctx).git;
     let newTag = null;
     const tags = await git.lsRemoteTags(e.url);
     newTag = latestTag(tags.map((t) => t.name)) ?? null;
-    if (!newTag && e.tag) { out(`«${name}»: в репозитории больше нет подходящих тегов, обновление пропущено (сейчас ${e.tag}).`); continue; }
+    if (!newTag && e.tag) { out(`"${name}": the repository no longer has suitable tags, update skipped (currently ${e.tag}).`); continue; }
     if (newTag) {
       const cur = (e.tag ?? '').replace(/^v/, '');
       const nxt = newTag.replace(/^v/, '');
-      if (e.tag && /^\d+\.\d+\.\d+$/.test(cur) && compareVersions(nxt, cur) <= 0) { out(`«${name}» ${e.version}: обновлений нет.`); continue; }
-    } else if ((await git.headSha(e.url)) === e.sha) { out(`«${name}» ${e.version}: обновлений нет.`); continue; }
+      if (e.tag && /^\d+\.\d+\.\d+$/.test(cur) && compareVersions(nxt, cur) <= 0) { out(`"${name}" ${e.version}: no updates.`); continue; }
+    } else if ((await git.headSha(e.url)) === e.sha) { out(`"${name}" ${e.version}: no updates.`); continue; }
 
     out(WARNING);
-    if (!(await confirm(ctx, `Обновить «${name}» ${e.version}${e.tag ? ` (${e.tag})` : ''} до ${newTag ?? 'HEAD'}?`))) { out('Отменено.'); code = 1; continue; }
+    if (!(await confirm(ctx, `Update "${name}" ${e.version}${e.tag ? ` (${e.tag})` : ''} to ${newTag ?? 'HEAD'}?`))) { out('Cancelled.'); code = 1; continue; }
     const modulesDir = config.dirs.modules;
     const tmp = join(modulesDir, tmpName('tmp'));
     await mkdir(tmp);
@@ -242,11 +242,11 @@ export async function cmdUpdate(ctx, args) {
     let oldMoved = false;
     try {
       const got = await fetchModule(ctx, tmp, e.url, { tag: newTag });
-      if (got.manifest.name !== name) throw new CommandError(`в репозитории теперь модуль «${got.manifest.name}», а не «${name}»`);
+      if (got.manifest.name !== name) throw new CommandError(`the repository now contains module "${got.manifest.name}", not "${name}"`);
       const st = await state(ctx);
       st.installed.delete(name);
       const problems = compatibilityProblems(got.manifest, { coreVersion: ctx.coreVersion, installed: st.installed, config, enabled: st.enabled });
-      if (problems.length) throw new CommandError(`Обновление не подходит:\n- ${problems.join('\n- ')}`);
+      if (problems.length) throw new CommandError(`The update is not suitable:\n-${problems.join('\n- ')}`);
       await rename(target, old);
       oldMoved = true;
       await rename(got.dir, target);
@@ -257,15 +257,15 @@ export async function cmdUpdate(ctx, args) {
       lock.modules[name] = { url: e.url, tag: got.tag, sha: got.sha, version: got.manifest.version, npm: npmVersions };
       await writeLock(config.root, lock);
       await rm(old, { recursive: true, force: true, maxRetries: 3 });
-      out(`«${name}» обновлён до ${got.manifest.version}. Перезапустите сервер.`);
+      out(`"${name}" updated to ${got.manifest.version}. Restart the server.`);
     } catch (err) {
-      lock.modules[name] = e; // в памяти возвращаем прежнюю запись (файл пишется последним)
+      lock.modules[name] = e; // restore the previous entry in memory (the file is written last)
       await ctx.db.sqlite.run('UPDATE modules SET version = ? WHERE name = ?', [e.version, name]).catch(() => {});
       if (oldMoved) {
         await rm(target, { recursive: true, force: true, maxRetries: 3 });
-        await rename(old, target); // возвращаем прежнюю версию
+        await rename(old, target); // restore the previous version
       }
-      throw new CommandError(await failMessage(ctx, err, name) + (oldMoved ? '\nПрежняя версия модуля восстановлена.' : ''));
+      throw new CommandError(await failMessage(ctx, err, name) + (oldMoved ? '\nThe previous module version was restored.' : ''));
     } finally {
       await rm(tmp, { recursive: true, force: true, maxRetries: 3 });
     }
@@ -276,33 +276,33 @@ export async function cmdUpdate(ctx, args) {
 // --- remove ----------------------------------------------------------------------------------
 export async function cmdRemove(ctx, args) {
   const { out, config } = ctx;
-  if (args.length !== 1) throw new CommandError('Использование: node setup.js remove <имя> [--purge]');
+  if (args.length !== 1) throw new CommandError('Usage: node setup.js remove <name> [--purge]');
   const name = args[0];
-  if (TEMPLATE_MODULES.has(name)) throw new CommandError(`«${name}» входит в шаблон. Чтобы отключить его, выключите в админке или таблице modules`);
+  if (TEMPLATE_MODULES.has(name)) throw new CommandError(`"${name}" is part of the template. To disable it, switch it off in the admin panel or in the modules table`);
   const lock = await readLock(config.root);
-  if (!lock.modules[name]) throw new CommandError(`Модуль «${name}» не установлен командой add (собственные модули проекта удаляйте вручную)`);
+  if (!lock.modules[name]) throw new CommandError(`Module "${name}" was not installed with the add command (delete the project's own modules manually)`);
   const { installed } = await state(ctx);
   const users = [...installed.values()].filter((m) => m.name !== name && name in m.requires).map((m) => m.name);
-  if (users.length) throw new CommandError(`Нельзя удалить «${name}»: от него зависят ${users.join(', ')}`);
-  if (!(await confirm(ctx, `Удалить модуль «${name}»? Таблицы и данные останутся`))) { out('Отменено.'); return 1; }
+  if (users.length) throw new CommandError(`Cannot remove "${name}": ${users.join(', ')} depend on it`);
+  if (!(await confirm(ctx, `Remove module "${name}"? Tables and data will remain`))) { out('Cancelled.'); return 1; }
 
   const dir = join(config.dirs.modules, name);
   await rm(dir, { recursive: true, force: true, maxRetries: 3 });
   delete lock.modules[name];
   await writeLock(config.root, lock);
   await ctx.db.sqlite.run('DELETE FROM modules WHERE name = ?', [name]);
-  out(`Модуль «${name}» удалён. Таблицы и данные оставлены.`);
+  out(`Module "${name}" removed. Tables and data were left in place.`);
 
   if (ctx.flags.purge) {
     const tables = (await ctx.db.sqlite.all("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ? ESCAPE '\\'", [`${name.replace(/[%_\\]/g, '\\$&')}\\_%`])).map((r) => r.name);
     const dataDir = join(config.dirs.data, name);
-    out('Полное удаление данных необратимо. Будут удалены: папка ' + dataDir + ' (если есть) и настройки «' + name + '.*».');
-    if (tables.length) out(`Таблицы (${tables.join(', ')}) автоматически не удаляются: сделайте резервную копию (backup) и удалите их вручную командой DROP TABLE.`);
-    if (await confirm(ctx, 'Удалить данные безвозвратно?')) {
+    out('Full data deletion is irreversible. Will be deleted: the folder ' + dataDir + ' (if it exists) and the settings "' + name + '.*".');
+    if (tables.length) out(`Tables (${tables.join(', ')}) are not dropped automatically: make a backup (backup) and drop them manually with DROP TABLE.`);
+    if (await confirm(ctx, 'Delete the data permanently?')) {
       await rm(dataDir, { recursive: true, force: true, maxRetries: 3 });
       await ctx.db.sqlite.run("DELETE FROM settings WHERE key LIKE ? ESCAPE '\\'", [`${name.replace(/[%_\\]/g, '\\$&')}.%`]);
-      out('Данные удалены.');
-    } else out('Данные оставлены.');
+      out('Data deleted.');
+    } else out('Data kept.');
   }
   return 0;
 }
@@ -313,12 +313,12 @@ export async function cmdList(ctx) {
   const lock = await readLock(config.root);
   const { installed, enabled } = await state(ctx);
   const names = [...new Set([...installed.keys(), ...Object.keys(lock.modules)])].sort();
-  if (!names.length) { out('Модулей нет.'); return 0; }
+  if (!names.length) { out('No modules.'); return 0; }
   for (const name of names) {
     const m = installed.get(name);
     const e = lock.modules[name];
-    const source = e ? `${e.url}${e.tag ? `@${e.tag}` : ' (HEAD)'}` : TEMPLATE_MODULES.has(name) ? 'шаблон' : 'свой модуль проекта';
-    const status = !m ? 'ОТСУТСТВУЕТ (выполните install)' : enabled.get(name) === false ? 'выключен' : 'включён';
+    const source = e ? `${e.url}${e.tag ? `@${e.tag}` : ' (HEAD)'}` : TEMPLATE_MODULES.has(name) ? 'template' : 'project module';
+    const status = !m ? 'MISSING (run install)' : enabled.get(name) === false ? 'disabled' : 'enabled';
     out(`${name.padEnd(14)} ${(m?.version ?? e?.version ?? '?').padEnd(8)} ${status.padEnd(10)} ${source}`);
   }
   return 0;
@@ -327,9 +327,9 @@ export async function cmdList(ctx) {
 // --- backup ----------------------------------------------------------------------------------
 export async function cmdBackup(ctx) {
   const { file, removed } = await backupSqlite({ db: ctx.db, config: ctx.config });
-  ctx.out(`Копия SQLite: ${file}`);
-  if (removed.length) ctx.out(`Удалены старые копии: ${removed.length}`);
-  ctx.out('Файлы data/files/ в копию не входят, копируйте их отдельно. Postgres: pg_dump вручную.');
+  ctx.out(`SQLite backup: ${file}`);
+  if (removed.length) ctx.out(`Old backups removed: ${removed.length}`);
+  ctx.out('The data/files/ files are not part of the backup, copy them separately. Postgres: pg_dump manually.');
   return 0;
 }
 

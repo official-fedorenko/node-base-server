@@ -1,5 +1,5 @@
-// Запуск тестов: node test/run.js [фильтр по имени файла]
-// run() с execArgv гасит ExperimentalWarning в дочерних процессах (подмена emitWarning в start.js на них не действует).
+// Running tests: node test/run.js [filter by file name]
+// run() with execArgv silences ExperimentalWarning in child processes (the emitWarning override in start.js does not apply to them).
 import { run } from 'node:test';
 import { spec } from 'node:test/reporters';
 import { readdirSync } from 'node:fs';
@@ -13,7 +13,7 @@ const files = readdirSync(dir)
   .map((f) => join(dir, f));
 
 if (!files.length) {
-  console.error('Тест-файлы не найдены');
+  console.error('No test files found');
   process.exit(1);
 }
 

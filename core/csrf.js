@@ -1,5 +1,5 @@
-// Защита от CSRF для POST, PUT, PATCH, DELETE (GET состояние не меняет).
-// Порядок: Sec-Fetch-Site, затем Origin, затем Referer. Запрос без всего этого отклоняется.
+// CSRF protection for POST, PUT, PATCH, DELETE (GET does not change state).
+// Order: Sec-Fetch-Site, then Origin, then Referer. A request with none of these is rejected.
 import { isSecure } from './request.js';
 
 const originOf = (value) => {
@@ -9,7 +9,7 @@ const originOf = (value) => {
   } catch { return null; }
 };
 
-/** Возвращает { ok: true } или { ok: false, reason }. */
+/** Returns { ok: true } or { ok: false, reason }. */
 export function checkCsrf(req, config) {
   const site = String(req.headers['sec-fetch-site'] ?? '').toLowerCase();
   if (site === 'same-origin') return { ok: true };
@@ -23,15 +23,15 @@ export function checkCsrf(req, config) {
   } else if (req.headers.referer !== undefined) {
     source = originOf(req.headers.referer);
   } else {
-    return { ok: false, reason: 'нет Origin и Referer' };
+    return { ok: false, reason: 'no Origin and Referer' };
   }
-  if (!source) return { ok: false, reason: 'не разобран Origin или Referer' };
+  if (!source) return { ok: false, reason: 'Origin or Referer could not be parsed' };
 
   if (source === originOf(config.siteUrl)) return { ok: true };
-  // Локальная разработка и прокси без SITE_URL: источник должен совпасть с Host запроса (схема и порт тоже).
-  // В production Host не доверяем (он приходит от клиента): там только SITE_URL, кроме localhost для проверки на месте.
+  // Local development and proxies without SITE_URL: the source must match the request Host (scheme and port too).
+  // In production Host is not trusted (it comes from the client): only SITE_URL there, except localhost for on-site checks.
   const host = req.headers.host;
   const local = host && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host);
   if (host && (!config.isProd || local) && source === `${isSecure(req, config) ? 'https' : 'http'}://${host.toLowerCase()}`) return { ok: true };
-  return { ok: false, reason: 'чужой источник запроса' };
+  return { ok: false, reason: 'foreign request origin' };
 }

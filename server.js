@@ -1,4 +1,4 @@
-// Запуск сервера: конфиг, логи, ядро, сигналы и аварии. Вызывается из start.js.
+// Server startup: config, logs, core, signals and crashes. Called from start.js.
 import { loadConfig, ConfigError } from './config.js';
 import { createLogger } from './core/log.js';
 import { createApp } from './core/app.js';
@@ -22,7 +22,7 @@ let db;
 try {
   db = await openDatabases(config, log);
 } catch (err) {
-  log.error('Не удалось открыть базу данных или применить миграции ядра', err);
+  log.error('Failed to open the database or apply core migrations', err);
   await log.close();
   process.exit(1);
 }
@@ -31,11 +31,11 @@ const app = createApp({ config, log, db });
 try {
   const { version } = JSON.parse(await readFile(new URL('./package.json', import.meta.url), 'utf8'));
   await loadModules(app, { dir: config.dirs.modules, coreVersion: version });
-  if (!config.sessionSecret) log.warn('SESSION_SECRET не задан: используется общеизвестный ключ, запустите node setup.js');
-  if (!app.userLoader) log.warn('Нет загрузчика пользователей (модуль auth не подключён): все закрытые маршруты отвечают 401');
-  await app.initI18n(); // словари ядра и модулей; ошибка словаря проекта останавливает запуск
+  if (!config.sessionSecret) log.warn('SESSION_SECRET is not set: a publicly known key is used, run node setup.js');
+  if (!app.userLoader) log.warn('No user loader (the auth module is not connected): all private routes answer 401');
+  await app.initI18n(); // core and module dictionaries; a project dictionary error stops startup
 } catch (err) {
-  log.error('Не удалось загрузить модули', err);
+  log.error('Failed to load modules', err);
   await db.close();
   await log.close();
   process.exit(1);
@@ -45,32 +45,32 @@ let stopping = false;
 async function stop(reason, code, grace) {
   if (stopping) return;
   stopping = true;
-  log.info(`Остановка: ${reason}`);
-  // Страховка на случай зависшего завершения (grace и хуки вместе укладываются в меньшее время).
-  const force = setTimeout(() => { console.error('Принудительное завершение: остановка зависла'); process.exit(code || 1); }, 30_000);
+  log.info(`Shutting down: ${reason}`);
+  // Safety net for a hung shutdown (grace and hooks together fit in less time).
+  const force = setTimeout(() => { console.error('Forced exit: shutdown hung'); process.exit(code || 1); }, 30_000);
   force.unref();
   try {
     await app.close({ grace });
   } catch (err) {
-    log.error('Ошибка при остановке', err);
+    log.error('Error during shutdown', err);
     code = code || 1;
-    await log.close(); // записать сообщение до выхода
+    await log.close(); // flush the message before exit
   }
   process.exit(code);
 }
 
 process.on('SIGINT', () => stop('SIGINT', 0));
 process.on('SIGTERM', () => stop('SIGTERM', 0));
-// После необработанного исключения состояние неизвестно: логируем и останавливаемся (процесс-менеджер перезапустит).
+// After an unhandled exception the state is unknown: log and stop (the process manager will restart).
 process.on('uncaughtException', (err) => { log.error('uncaughtException', err); stop('uncaughtException', 1, 2_000); });
-// Необработанный отказ промиса: логируем, работу не прерываем.
+// Unhandled promise rejection: log it, keep running.
 process.on('unhandledRejection', (reason) => { log.error('unhandledRejection', reason instanceof Error ? reason : { reason: String(reason) }); });
 
 try {
   const addr = await app.listen();
-  log.info(`Сервер запущен: ${config.siteUrl} (порт ${addr.port}, ${config.nodeEnv})`);
+  log.info(`Server started: ${config.siteUrl} (port ${addr.port}, ${config.nodeEnv})`);
 } catch (err) {
-  log.error('Не удалось запустить сервер', err);
+  log.error('Failed to start the server', err);
   await db.close();
   await log.close();
   process.exit(1);

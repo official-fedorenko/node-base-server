@@ -13,7 +13,7 @@ import { buildHead, robotsTxt, buildSitemaps, collectEntries } from '../core/seo
 
 const cfg = (env = {}) => loadConfig({ root: 'x', file: null, env: { SESSION_SECRET: 'x', SITE_URL: 'https://example.com', LANGS: 'lt,en,ru', DEFAULT_LANG: 'lt', ...env }, requireSecret: false });
 
-// ---- таблица префиксов -------------------------------------------------------------------------
+// ---- prefix table -------------------------------------------------------------------------
 function table() {
   const router = createRouter();
   const h = () => {};
@@ -28,7 +28,7 @@ function table() {
 }
 const run = (method, pathname, over = {}) => resolveRequest({ method, pathname, config: cfg(), router: table(), ...over });
 
-test('префикс языка: таблица из спецификации', () => {
+test('language prefix: table from the specification', () => {
   assert.deepEqual(run('GET', '/en/about'), { type: 'pass', lang: 'en', path: '/about', prefixed: true });
   assert.deepEqual(run('GET', '/en'), { type: 'pass', lang: 'en', path: '/', prefixed: true });
   assert.deepEqual(run('GET', '/en/'), { type: 'redirect', status: 301, location: '/en' });
@@ -37,7 +37,7 @@ test('префикс языка: таблица из спецификации', 
   assert.deepEqual(run('GET', '/about'), { type: 'redirect', status: 301, location: '/lt/about' });
   assert.deepEqual(run('GET', '/about', { search: '?x=1' }).location, '/lt/about?x=1');
   assert.equal(run('POST', '/form').type, 'notfound');
-  assert.equal(run('GET', '/xx/about').type, 'pass'); // неизвестный префикс: маршрута нет, дальше 404
+  assert.equal(run('GET', '/xx/about').type, 'pass'); // unknown prefix: no route, 404 follows
   assert.deepEqual(run('GET', '/'), { type: 'redirect', status: 302, location: '/lt' });
   assert.deepEqual(run('GET', '/ru/login'), { type: 'redirect', status: 301, location: '/login' });
   assert.equal(run('POST', '/ru/login').type, 'notfound');
@@ -49,11 +49,11 @@ test('префикс языка: таблица из спецификации', 
   assert.equal(run('GET', '/css/app.css').type, 'pass');
 });
 
-test('префикс языка: langs маршрута, open redirect, один язык', () => {
+test('language prefix: route langs, open redirect, single language', () => {
   assert.equal(run('GET', '/ru/only-en').type, 'notfound');
   assert.equal(run('GET', '/en/only-en').type, 'pass');
   assert.equal(run('GET', '/only-en').location, '/en/only-en');
-  assert.equal(run('GET', '//evil.com/').type, 'pass'); // нет префикса и маршрута
+  assert.equal(run('GET', '//evil.com/').type, 'pass'); // no prefix and no route
   assert.equal(run('GET', '/ru//evil.com').type, 'notfound');
   assert.equal(run('GET', '/ru/\\evil.com').type, 'notfound');
   assert.equal(run('GET', '/ru/login/', {}).location, '/ru/login');
@@ -66,7 +66,7 @@ test('префикс языка: langs маршрута, open redirect, один
 });
 
 // ---- SEO ----------------------------------------------------------------------------------------
-test('head: title, description, canonical, hreflang и x-default, экранирование', () => {
+test('head: title, description, canonical, hreflang and x-default, escaping', () => {
   const head = buildHead(cfg(), { lang: 'en', path: '/about', title: 'A "B" <x>', description: 'd', langs: ['lt', 'en'] });
   assert.match(head, /<title>A &quot;B&quot; &lt;x&gt;<\/title>/);
   assert.match(head, /<link rel="canonical" href="https:\/\/example\.com\/en\/about">/);
@@ -82,16 +82,16 @@ test('head: title, description, canonical, hreflang и x-default, экранир
   assert.ok(!buildHead(cfg({ LANGS: 'en', DEFAULT_LANG: 'en' }), { lang: 'en', path: '/a' }).includes('hreflang'));
 });
 
-test('robots.txt и sitemap: xhtml:link, провайдеры, плохие записи, индекс при большом числе адресов', async () => {
+test('robots.txt and sitemap: xhtml:link, providers, bad entries, an index with a large number of URLs', async () => {
   assert.equal(robotsTxt(cfg()), 'User-agent: *\nDisallow: /api/\n\nSitemap: https://example.com/sitemap.xml\n');
   const router = table();
   const log = { errors: [], error(m) { this.errors.push(m); } };
   const entries = await collectEntries(cfg(), router.routes(), [
     async () => [{ path: '/news/1?a=1&b=2', lastmod: '2026-01-02', langs: ['en'] }],
     async () => [{ path: '//evil' }],
-    () => { throw new Error('бд'); },
+    () => { throw new Error('db'); },
   ], log);
-  assert.equal(log.errors.length, 2); // плохой путь и сбой провайдера не роняют остальное
+  assert.equal(log.errors.length, 2); // a bad path and a provider failure do not take down the rest
   const { files, index } = buildSitemaps(cfg(), entries);
   assert.equal(index, null);
   assert.match(files[0], /<loc>https:\/\/example\.com\/lt\/about<\/loc>/);
@@ -99,7 +99,7 @@ test('robots.txt и sitemap: xhtml:link, провайдеры, плохие за
   assert.match(files[0], /<loc>https:\/\/example\.com\/en\/news\/1\?a=1&amp;b=2<\/loc>/);
   assert.match(files[0], /<lastmod>2026-01-02<\/lastmod>/);
   assert.ok(!files[0].includes('/ru/news'));
-  // много адресов: индекс и несколько файлов
+  // many URLs: an index and several files
   const many = Array.from({ length: 30_000 }, (_, i) => ({ path: `/p/${i}` }));
   const big = buildSitemaps(cfg({ LANGS: 'en,ru', DEFAULT_LANG: 'en' }), many);
   assert.equal(big.files.length, 2);
@@ -108,7 +108,7 @@ test('robots.txt и sitemap: xhtml:link, провайдеры, плохие за
   assert.ok(!single.files[0].includes('xhtml:link'));
 });
 
-// ---- через HTTP ---------------------------------------------------------------------------------
+// ---- over HTTP ---------------------------------------------------------------------------------
 let root, app, base;
 before(async () => {
   root = mkdtempSync(join(tmpdir(), 'nbs-site-'));
@@ -138,22 +138,22 @@ const get = (path, headers = {}, method = 'GET') => new Promise((resolve, reject
   req.end();
 });
 
-test('сервер: страница на языке префикса, перевод, фолбэк, head и переключатель', async () => {
+test('server: page in the prefix language, translation, fallback, head and switcher', async () => {
   const lt = await get('/lt/about');
   assert.equal(lt.status, 200);
   assert.match(lt.body, /<h1>Apie<\/h1>/);
-  assert.match(lt.body, /Labas, &lt;b&gt;x&lt;\/b&gt;/); // параметр экранируется
+  assert.match(lt.body, /Labas, &lt;b&gt;x&lt;\/b&gt;/); // the parameter is escaped
   assert.match(lt.body, /<title>Apie mus<\/title>/);
   assert.match(lt.body, /hreflang="en" href="https:\/\/example\.com\/en\/about"/);
   assert.match(lt.body, /<a href="\/en\/about">en<\/a>/);
   assert.equal(lt.headers['content-language'], 'lt');
   const en = await get('/en/about');
   assert.match(en.body, /<h1>About<\/h1>/);
-  assert.match(en.body, /Labas, /); // нет перевода на en: взят lt
+  assert.match(en.body, /Labas, /); // no en translation: lt is used
   assert.equal((await get('/lt/about', {}, 'HEAD')).body, '');
 });
 
-test('сервер: редиректы, lang:false страница, служебные пути', async () => {
+test('server: redirects, lang:false page, service paths', async () => {
   const r = await get('/about?x=1');
   assert.equal(r.status, 301);
   assert.equal(r.headers.location, '/lt/about?x=1');
@@ -171,11 +171,11 @@ test('сервер: редиректы, lang:false страница, служе�
   assert.match(map.headers['content-type'], /xml/);
   assert.match(map.body, /\/lt\/about/);
   assert.match(map.body, /\/en\/dyn/);
-  assert.equal((await get('/sitemap-1.xml')).status, 404); // индекса нет
+  assert.equal((await get('/sitemap-1.xml')).status, 404); // no index
   assert.equal((await get('/sitemap-0.xml')).status, 404);
 });
 
-test('ревью 6в: статика без префикса, один пересчёт sitemap, записи провайдера целиком, langs вне LANGS, POST на /', async () => {
+test('review 6c: static files without a prefix, a single sitemap recompute, provider entries whole, langs outside LANGS, POST to /', async () => {
   writeFileSync(join(root, 'public/hello.txt'), 'hi');
   assert.equal((await get('/hello.txt')).status, 200);
   assert.equal((await get('/en/hello.txt')).status, 404);
@@ -191,7 +191,7 @@ test('ревью 6в: статика без префикса, один пере�
   void calls;
 });
 
-test('ревью 6в: параллельные запросы sitemap вызывают провайдера один раз', async () => {
+test('review 6c: parallel sitemap requests call the provider once', async () => {
   let calls = 0;
   const config = loadConfig({ root: 'x', file: null, env: { PORT: '0', SITE_URL: 'https://example.com', LANGS: 'en' }, requireSecret: false });
   const a = createApp({ config, log: createLogger({ console: false }) });

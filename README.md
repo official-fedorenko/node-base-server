@@ -1,57 +1,135 @@
 ﻿# node-base-server
 
-Стоковый Node-сервер, на который накатываются разные системы (модули). У ядра нет внешних зависимостей: только встроенные модули Node.
+A stock Node server onto which different systems (modules) are layered. The core has no external dependencies: only built-in Node modules.
 
-## Что внутри (план)
+## What's inside
 
-- Ядро: роутер, статика, конфиг, сессии, логи, события, `/health`, защита от CSRF.
-- Серверный шаблонизатор HTML с автоматическим экранированием.
-- Многоязычность (i18n): язык в адресе, словари, `hreflang`, `canonical`, `sitemap.xml`; закрытые разделы получают `noindex`.
-- SQLite (встроенный `node:sqlite`) всегда включён; Postgres подключается опционально и работает параллельно (пакет `pg` ставится только тогда).
-- Модули `auth` (регистрация, вход, роли) и `admin` (минимальная админка) в комплекте.
-- Остальные модули (`files`, `ws` для WebSocket, `scheduler` и другие) лежат в отдельных репозиториях и ставятся командой `node setup.js add <github-url>`. Модули могут тянуть свои npm-пакеты.
+- Core: router, static files, config, sessions, logs, events, `/health`, CSRF protection, login attempt limiting, scrypt for passwords.
+- Server-side HTML template engine with automatic escaping that depends on the insertion context (text, attribute, link, `<script>`).
+- Multilingual support (i18n): language in the URL, dictionaries, `hreflang`, `canonical`, `robots.txt`, `sitemap.xml`; private sections get `noindex`.
+- SQLite (built-in `node:sqlite`) is always enabled; Postgres is optional and runs in parallel (the `pg` package is installed only then).
+- The `auth` (registration, login, roles) and `admin` (users, action log, module status) modules are included.
+- Other modules (`files`, `ws` for WebSocket, `scheduler` and so on) live in separate repositories and are installed with `node setup.js add <github-url>`. Modules can bring their own npm packages.
 
-## Требования
+## Requirements
 
-- Node 24 LTS. Встроенный `node:sqlite` в 24 доступен без флага, но у него Stability 1: API может меняться, поэтому доступ идёт через адаптер, а предупреждение гасится во входных файлах.
-- `git` и `npm` (для установки модулей).
+- Node 24 LTS (minimum 24). The built-in `node:sqlite` is available in 24 without a flag, but it has Stability 1: the API may change, so access goes through an adapter and the warning is suppressed in the entry files.
+- `git` and `npm` (for installing modules and the `pg` package).
 
-## Запуск (после реализации)
+## Quick start
 
-Создать репозиторий из шаблона («Use this template» на GitHub) или клонировать и удалить историю шаблона, затем:
+Create a repository from the template ("Use this template" on GitHub) or clone it and remove the template history (`git init` again), then:
 
 ```
 node setup.js
 npm start
 ```
 
-`setup.js` спросит порт, адрес сайта (`SITE_URL`), языки, прокси, первого админа и нужен ли Postgres; сгенерирует секрет сессий, создаст `.env`, применит миграции и создаст админа. Для CI и Docker те же значения передаются флагами или переменными окружения.
+The `setup.js` wizard asks for the port, the site URL (`SITE_URL`), languages, the number of proxies, whether Postgres is needed, and the first administrator's details (the password is entered with hidden input). It creates `.env`, generates the session secret, applies migrations and creates the admin. Running it again is safe: values that are already set are not overwritten.
 
-## Команды setup.js
+Without a dialog (CI, Docker) the values come from flags and environment variables:
 
 ```
-node setup.js add https://github.com/<владелец>/<репозиторий>[@тег]
-node setup.js install      # на чистом клоне: pg (если выбран Postgres) и модули по modules.lock
+node setup.js --yes --site-url=https://example.com --langs=lt,en --default-lang=lt
+ADMIN_LOGIN=admin ADMIN_PASSWORD=... node setup.js --yes
+```
+
+`ADMIN_PASSWORD` is read only from the environment and is not saved anywhere (it is not written to `.env`). `node setup.js --help` shows all flags.
+
+Development: `npm run dev` (restarts when `.js` files change; editing JSON dictionaries and templates does not trigger a restart: in development templates are re-read from disk, while dictionaries need a manual restart). Tests: `npm test`.
+
+## Settings (.env)
+
+| Key | Purpose |
+|---|---|
+| `NODE_ENV` | `development` or `production` (in production templates are cached and `SESSION_SECRET` is required) |
+| `PORT`, `HOST` | listening port and address; behind a proxy use `HOST=127.0.0.1` |
+| `SITE_URL` | public URL: `canonical`, `hreflang`, `sitemap.xml`, CSRF check |
+| `LANGS`, `DEFAULT_LANG` | languages and the default language; one language = no prefix in URLs |
+| `SESSION_SECRET`, `SESSION_TTL` | the secret (created by `setup.js`) and the session lifetime in seconds |
+| `COOKIE_SECURE` | `true` enables the `Secure` flag; empty: determined by `X-Forwarded-Proto` when `TRUST_PROXY` is set |
+| `TRUST_PROXY` | number of trusted proxies (0 = `X-Forwarded-*` headers are ignored) |
+| `PG_URL` | Postgres connection string; empty = SQLite only |
+| `LOG_KEEP_DAYS`, `BACKUP_KEEP` | how many days to keep logs and how many SQLite backups to keep |
+
+## setup.js commands
+
+```
+node setup.js add https://github.com/<owner>/<repository>[@tag]
+node setup.js install        # on a clean clone: pg (if Postgres is chosen) and modules from modules.lock
 node setup.js list
-node setup.js update
-node setup.js remove <имя>
+node setup.js update [name]
+node setup.js remove <name> [--purge]
 node setup.js backup
-node setup.js passwd <логин>   # команда модуля auth, делегируется ему
+node setup.js passwd <login>   # a command of the auth module, delegated to it
 ```
 
-Модуль выполняет код, поэтому перед установкой запрашивается подтверждение. Версия модуля фиксируется в `modules.lock` (тег и SHA коммита). Поддерживаются только адреса `https://github.com/...`, приватные репозитории нет.
+A module runs code with the server's privileges, so a confirmation is requested before installing and updating (or use the `--yes` flag). The module version is pinned in `modules.lock` (tag and commit SHA). Only `https://github.com/...` addresses are supported, not private repositories. npm package install scripts are not run (`--ignore-scripts`). Installing modules through the web admin is intentionally not provided.
 
-## Резервная копия
+`remove` keeps the module's tables and data; `--purge`, after a separate confirmation, deletes the `data/<name>` folder and the `<name>.*` settings, and only lists the tables (drop them manually after making a backup). The core, `auth` and `admin` are not updated by the `update` command: in project copies the core is updated manually (compare with the template).
 
-`backup` делает согласованный снимок SQLite в `data/backup/<дата-время>.sqlite`. Файлы модуля `files` (`data/files/`) в снимок не входят и копируются отдельно. Postgres не покрывается, для него `pg_dump` вручную.
+## Modules
 
-## Ограничения
+Each module lives in `modules/<name>/`: `module.json` (name, version, core range, `db`, `requires`, `npm`, `entry`, optional `setup` and `commands`), `index.js` with `export default async function register(app)`, the `migrations/sqlite` and `migrations/pg` folders, `views/`, `i18n/`. A project's own module is added to `.gitignore` with the line `!modules/<name>/`.
 
-- SQLite синхронный: тяжёлую аналитику лучше держать в Postgres.
-- Данные SQLite и Postgres одним запросом не объединяются, переноса данных между ними нет.
-- Запросы без заголовков `Origin` и `Referer` на изменяющие методы отклоняются (защита от CSRF), в том числе от `curl`.
-- Ядро в копиях проекта обновляется вручную.
+If `register()` throws or a module's migration fails, the server skips that module and the modules that depend on it and keeps running. A core migration error stops the server. Enabling and disabling modules takes effect after a restart.
 
-## Статус
+Subscriptions to `app.events` cannot be rolled back on failure: make them at the very end of `register()`.
 
-Готов шаг 2 из плана: конфиг, роутер, статика, ошибки, логи, разбор тела, `/health`, корректное завершение (`npm test`). Дальше: слой БД и миграции, загрузчик модулей, шаблонизатор и i18n, сессии и безопасность, `auth`, `admin`, `setup.js`. Подробности в `CLAUDE.md`.
+### Routes
+
+```js
+app.router.get('/path/:id', handler, { private, roles, noindex, public, bodyLimit, lang, langs, loginLimit })
+```
+
+- `private`: login required, implies `noindex`. An unauthenticated GET redirects to `/login?next=…`, `/api/*` and non-GET requests get 401. If the `auth` module is not installed, all private routes respond 401 without a redirect. Private pages are served with `Cache-Control: no-store`.
+- `roles: ['admin']`: implies `private`.
+- `public`: the page is included in `sitemap.xml`.
+- `lang: false`: no language prefix (login, admin); the language comes from the `lang` cookie, so such pages are served with `Vary: Cookie`.
+- `loginLimit: true` (or the name of the body field with the login, for example `'email'`): a login or registration route. After checking the password, the login handler must call `req.loginSucceeded()`: without it the attempt stays counted as a failure. The default body field is `login`.
+- `bodyLimit`: request body limit in bytes (file uploads).
+
+A module has access to the following in `app`: `router`, `db` (`db.sqlite`, `db.pg` if connected), `events`, `config`, `log`, `t(lang, key, params)`, `render(req, res, view, data)`, `getSession(req)`, `getUser(req)`, `createSession`, `destroySession`, `destroyUserSessions`, `hashPassword`, `verifyPassword`, `setUserLoader`, `addSitemapProvider`, `audit`, `onShutdown`, `setModuleEnabled`.
+
+## Security
+
+- **Passwords:** asynchronous scrypt (N=2^17, r=8, p=1); a limited number of hashes are computed at once, the rest wait in a queue. Checking the password of a nonexistent user also computes scrypt against a dummy hash, so the response time does not reveal logins.
+- **Sessions:** the token is in the `sid` cookie (`HttpOnly`, `SameSite=Lax`), only its hash is stored in the database; a new token is issued on login. Blocking, deleting and resetting the password close all of the user's sessions.
+- **CSRF:** for `POST`, `PUT`, `PATCH`, `DELETE`, `Sec-Fetch-Site` is checked, then `Origin` (against `SITE_URL`, and in development also against `Host`), then `Referer`. Requests without `Origin` and `Referer` (including `curl`) are rejected: API clients outside the browser need a separate mechanism (tokens), which is done as a module.
+- **Login limit:** by address (IPv6 is counted by /64 network) and by login. There is no account lockout, otherwise someone else's account could be locked out: instead there is a queue with a growing interval between attempts. A known cost of this scheme: an attacker with several addresses can keep one login's queue full, and the owner will occasionally get 429, but will not be locked out permanently. Counters are in memory and are reset on restart. Registrations also count toward the address limit.
+- **Proxy:** `X-Forwarded-*` is honored only when `TRUST_PROXY>0`; the client address is taken as the Nth element from the right.
+- **Administrator:** created only through `setup.js`; a lost password is reset with `node setup.js passwd <login>`.
+- **Deliberately left as is:** `OPTIONS` on a private path responds with an `Allow` header; the session cookie has no `__Host-` prefix (in development the site is served over http); with open registration the "login is taken" response allows checking whether logins are taken, which the limit restrains.
+
+## Templates and language
+
+Pages are rendered by `app.render(req, res, 'name', data)`; templates are in the project's `views/`, then in the modules' `views/`, layouts in `layouts/`, partials in `partials/`. Syntax: `{{x}}` (escaped), `{{{raw}}}`, `{{json x}}`, `{{#if}}`, `{{#unless}}`, `{{#each}}`, `{{> partial}}`, `{{layout 'base'}}`, `{{@content}}`, `{{head}}`, `{{t 'key' param=value}}`. Substitutions in `<script>`, `<style>`, `on*=`, `style=` and `srcdoc` are forbidden, except `{{json}}`; links (`href`, `src`) are checked against a whitelist of schemes. A literal `{{` in text cannot be written yet, and `tel:` in links is not allowed: both items are deferred.
+
+The language is taken from the first part of the path (`/ru/about`). Rules: `/` redirects to `/<DEFAULT_LANG>`, a path without a prefix on a public page redirects to `/<DEFAULT_LANG>/…`, a trailing slash is removed by a redirect, an unknown prefix gives 404. Service paths (`/health`, `/robots.txt`, `/sitemap*.xml`, static files, `/api/*`) have no prefix. `robots.txt` and `sitemap.xml` are served by the core, the `public/robots.txt` file is ignored. A `POST` to a path that has only a route for another method gets 405, not 404.
+
+Dictionaries: `i18n/<language>.json` and `modules/<name>/i18n/<language>.json` (flat keys; a module's keys start with its name). No translation: `DEFAULT_LANG` is used, then the key itself (a warning is logged once).
+
+## Database
+
+- **SQLite** (`db.sqlite`) is always on: WAL, `busy_timeout`, `foreign_keys=ON`. One connection, all writes go through a queue. Inside `db.tx` use only the `tx` object.
+- **Postgres** (`db.pg`) when `PG_URL` is set. The interface is the same (`run`, `get`, `all`, `exec`, `tx`), the SQL is dialect-specific: `?` for SQLite, `$1` for Postgres. `BIGINT` arrives as a string; `lastId` is taken from `RETURNING id`. Inside `db.tx`, a `db.*` call takes another connection and runs outside the transaction (in SQLite this is an error).
+- Data of the two databases cannot be combined in one query, and there is no transfer between them: keep related data in one database.
+- **Migrations:** files `001_name.sql` in `migrations/sqlite/` and `migrations/pg/`; applied at startup and on `add`/`update`. `PRAGMA foreign_keys` and `VACUUM` are not allowed inside; when rebuilding a table with foreign keys, start the file with `PRAGMA defer_foreign_keys = ON;`. There are no checksums: schema changes only as a new file.
+
+## Backup
+
+`backup` makes a consistent SQLite snapshot in `data/backup/<date-time>.sqlite` and keeps the latest `BACKUP_KEEP`. The files of the `files` module (`data/files/`) are not part of the snapshot and are copied separately. Postgres is not covered; use `pg_dump` manually.
+
+## For the files module
+
+File uploads go through the route's `bodyLimit` and `app.readBody`. Note: the server's `requestTimeout` is 30 s; for large files the module needs to raise it for its routes.
+
+## Limitations
+
+- SQLite is synchronous: heavy analytics is better kept in Postgres.
+- The `0600` permissions on `.env` take effect on Linux and macOS; on Windows the file inherits the folder's permissions.
+- In project copies the core is updated manually.
+
+## Status
+
+Steps 1–9 of the plan are done, without the `files`, `ws`, `scheduler` modules and without a description of running as a service on a VPS (they are outside the template or deferred). Details and specifications are in `CLAUDE.md`.

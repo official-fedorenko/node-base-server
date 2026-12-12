@@ -14,11 +14,11 @@ function setup(files) {
   return { dir, done: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
-test('применяются по возрастанию, повторный запуск ничего не делает', async () => {
+test('applied in ascending order, a repeated run does nothing', async () => {
   const { dir, done } = setup({
     '002_b.sql': 'CREATE TABLE b (id INTEGER)',
     '001_a.sql': 'CREATE TABLE a (id INTEGER)',
-    'readme.txt': 'не миграция',
+    'readme.txt': 'not a migration',
   });
   const db = openSqlite(':memory:');
   assert.deepEqual(await runMigrations(db, { module: 'core', dir }), ['001_a.sql', '002_b.sql']);
@@ -28,7 +28,7 @@ test('применяются по возрастанию, повторный з�
   done();
 });
 
-test('новые файлы дополняют уже применённые', async () => {
+test('new files add to the already applied ones', async () => {
   const { dir, done } = setup({ '001_a.sql': 'CREATE TABLE a (id INTEGER)' });
   const db = openSqlite(':memory:');
   await runMigrations(db, { module: 'm', dir });
@@ -38,20 +38,20 @@ test('новые файлы дополняют уже применённые', a
   done();
 });
 
-test('ошибка: миграция откатывается целиком, предыдущие остаются, запись не пишется', async () => {
+test('error: the migration rolls back entirely, earlier ones stay, no record is written', async () => {
   const { dir, done } = setup({
     '001_a.sql': 'CREATE TABLE a (id INTEGER)',
-    '002_bad.sql': 'CREATE TABLE b (id INTEGER); INSERT INTO нет_такой VALUES (1);',
+    '002_bad.sql': 'CREATE TABLE b (id INTEGER); INSERT INTO no_such_table VALUES (1);',
   });
   const db = openSqlite(':memory:');
   await assert.rejects(runMigrations(db, { module: 'm', dir }), (e) => e instanceof MigrationError && e.file === '002_bad.sql');
   assert.deepEqual((await db.all('SELECT version FROM schema_migrations')).map((r) => r.version), [1]);
-  assert.equal(await db.get("SELECT name FROM sqlite_master WHERE name = 'b'"), undefined); // CREATE откатился
+  assert.equal(await db.get("SELECT name FROM sqlite_master WHERE name = 'b'"), undefined); // CREATE was rolled back
   await db.close();
   done();
 });
 
-test('модули не мешают друг другу: версии с префиксом модуля', async () => {
+test('modules do not interfere with each other: versions carry the module prefix', async () => {
   const one = setup({ '001_a.sql': 'CREATE TABLE a1 (id INTEGER)' });
   const two = setup({ '001_a.sql': 'CREATE TABLE a2 (id INTEGER)' });
   const db = openSqlite(':memory:');
@@ -62,20 +62,20 @@ test('модули не мешают друг другу: версии с пре
   one.done(); two.done();
 });
 
-test('плохие имена: файл не по шаблону, дубли номеров, имя модуля; нет папки — пусто', async () => {
+test('bad names: a file not matching the pattern, duplicate numbers, module name; no folder means empty', async () => {
   const bad = setup({ 'create.sql': 'x' });
-  await assert.rejects(listMigrations(bad.dir), /не по шаблону/);
+  await assert.rejects(listMigrations(bad.dir), /does not match the 001_name\.sql pattern/);
   bad.done();
   const dup = setup({ '001_a.sql': 'x', '001_b.sql': 'y' });
-  await assert.rejects(listMigrations(dup.dir), /номером 1/);
+  await assert.rejects(listMigrations(dup.dir), /number 1 /);
   dup.done();
   const db = openSqlite(':memory:');
-  await assert.rejects(runMigrations(db, { module: 'Bad Name', dir: '.' }), /имя модуля/);
-  assert.deepEqual(await runMigrations(db, { module: 'm', dir: join(tmpdir(), 'нет-такой-папки') }), []);
+  await assert.rejects(runMigrations(db, { module: 'Bad Name', dir: '.' }), /module name/);
+  assert.deepEqual(await runMigrations(db, { module: 'm', dir: join(tmpdir(), 'no-such-folder') }), []);
   await db.close();
 });
 
-test('openDatabases: создаёт data/, применяет миграции ядра, повторный запуск безопасен', async () => {
+test('openDatabases: creates data/, applies core migrations, a repeated run is safe', async () => {
   const root = mkdtempSync(join(tmpdir(), 'nbs-open-'));
   const config = loadConfig({ root, file: 'x', env: { PORT: '0', SITE_URL: 'http://localhost:1' } });
   const first = await openDatabases(config);
@@ -90,14 +90,14 @@ test('openDatabases: создаёт data/, применяет миграции �
   rmSync(root, { recursive: true, force: true });
 });
 
-test('гонка двух процессов: устаревший список применённых не приводит к повторной миграции', async () => {
+test('race of two processes: a stale list of applied migrations does not cause a repeated migration', async () => {
   const { dir, done } = setup({ '001_a.sql': 'CREATE TABLE z (id INTEGER)' });
   const dbDir = mkdtempSync(join(tmpdir(), 'nbs-race-'));
   const file = join(dbDir, 'db.sqlite');
   const first = openSqlite(file);
   const second = openSqlite(file);
   await runMigrations(first, { module: 'm', dir });
-  // «Второй процесс» прочитал список применённых до того, как первый закончил: подсовываем пустой.
+  // The "second process" read the list of applied migrations before the first one finished: feed it an empty one.
   const stale = { ...second, all: (sql, p) => (sql.includes('FROM schema_migrations') ? Promise.resolve([]) : second.all(sql, p)) };
   assert.deepEqual(await runMigrations(stale, { module: 'm', dir }), []);
   await first.close();

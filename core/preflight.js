@@ -1,9 +1,9 @@
-// Общая подготовка входных файлов (start.js, setup.js): подавление ExperimentalWarning.
-// Файл ничего не импортирует: node:sqlite выдаёт предупреждение при загрузке, подмена должна быть раньше.
+// Shared preparation for the entry files (start.js, setup.js): suppressing ExperimentalWarning.
+// The file imports nothing: node:sqlite emits the warning on load, so the override must come earlier.
 
 /**
- * Пропускает только ExperimentalWarning, остальные предупреждения идут как обычно.
- * Тип приходит строкой вторым аргументом, в options.type или в warning.name.
+ * Suppresses only ExperimentalWarning; other warnings pass as usual.
+ * The type arrives as a string in the second argument, in options.type or in warning.name.
  */
 export function suppressExperimentalWarning() {
   const original = process.emitWarning;

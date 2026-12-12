@@ -1,5 +1,5 @@
-// Резервная копия SQLite: VACUUM INTO в новый файл data/backup/<дата-время>.sqlite, хранятся последние N копий.
-// Копия содержит только базу: data/files/ копируется отдельно, Postgres покрывается pg_dump вручную.
+// SQLite backup: VACUUM INTO a new file data/backup/<date-time>.sqlite, the last N copies are kept.
+// A copy contains the database only: data/files/ is copied separately, Postgres is covered by pg_dump run manually.
 import { mkdir, readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -10,10 +10,10 @@ export async function backupSqlite({ db, config, now = new Date() }) {
   await mkdir(dir, { recursive: true });
   const base = now.toISOString().slice(0, 19).replace(/:/g, '-');
   let name = `${base}.sqlite`;
-  for (let i = 1; await exists(join(dir, name)); i++) name = `${base}-${i}.sqlite`; // две копии в одну секунду
+  for (let i = 1; await exists(join(dir, name)); i++) name = `${base}-${i}.sqlite`; // two copies within one second
   const file = join(dir, name);
   await db.sqlite.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
-  // Старые копии: имена сортируются как даты, оставляем последние N (по имени, а не по времени файла).
+  // Old copies: names sort like dates, keep the last N (by name, not by file time).
   const all = (await readdir(dir)).filter((f) => FILE_RE.test(f)).sort();
   const removed = all.slice(0, Math.max(0, all.length - config.backupKeep));
   for (const f of removed.filter((f) => f !== name)) await rm(join(dir, f), { force: true });

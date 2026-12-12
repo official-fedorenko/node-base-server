@@ -1,5 +1,5 @@
-// Модуль auth: регистрация, вход, выход, роли. Ядро о таблице users ничего не знает:
-// модуль подключает загрузчик пользователей через app.setUserLoader.
+// The auth module: registration, login, logout, roles. The core knows nothing about the users table:
+// the module plugs in the user loader via app.setUserLoader.
 import { normalizeLogin, passwordProblem, safeNext } from './lib.js';
 
 const wantsJson = (req) => String(req.headers['content-type'] ?? '').startsWith('application/json') || String(req.headers.accept ?? '').startsWith('application/json');
@@ -35,7 +35,7 @@ export default async function register(app) {
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
     const next = safeNext(req.body?.next);
     const user = login ? await db.sqlite.get('SELECT id, password_hash, blocked FROM users WHERE login = ?', [login]) : undefined;
-    // Проверка идёт и для несуществующего пользователя (по фиктивному хэшу): время ответа не выдаёт, есть ли логин.
+    // The check also runs for a nonexistent user (against a dummy hash): the response time does not reveal whether the login exists.
     const ok = await app.verifyPassword(password, user?.password_hash);
     if (!user || !ok || user.blocked === 1) {
       return fail(req, res, 'login', 'credentials', 401, { next, login: typeof req.body?.login === 'string' ? req.body.login.slice(0, 64) : '' });
@@ -77,7 +77,7 @@ export default async function register(app) {
       if (/UNIQUE/i.test(err?.message ?? '')) return fail(req, res, 'register', 'login_taken', 409, { login: raw });
       throw err;
     }
-    // loginSucceeded() здесь не вызываем: каждая регистрация остаётся в счёте адреса, массово плодить аккаунты нельзя.
+    // We do not call loginSucceeded() here: every registration stays counted against the address, mass-creating accounts is not allowed.
     await app.createSession(req, res, id);
     await app.audit({ userId: id, action: 'auth.register', req });
     return done(req, res, '/');

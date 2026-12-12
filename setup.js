@@ -1,11 +1,11 @@
-// Мастер установки и команды: node setup.js [команда] [флаги]. Справка: node setup.js --help
-// Без статических импортов, как start.js: сначала проверка версии Node и подавление ExperimentalWarning.
+// Setup wizard and commands: node setup.js [command] [flags]. Help: node setup.js --help
+// No static imports, like start.js: first the Node version check and ExperimentalWarning suppression.
 
 const MIN_MAJOR = 24;
 
 const major = Number(process.versions.node.split('.')[0]);
 if (major < MIN_MAJOR) {
-  console.error(`Нужен Node ${MIN_MAJOR} или новее, сейчас ${process.versions.node}.`);
+  console.error(`Node ${MIN_MAJOR} or newer is required, current version is ${process.versions.node}.`);
   process.exit(1);
 }
 

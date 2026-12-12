@@ -5,13 +5,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseEnv, loadConfig, ConfigError } from '../config.js';
 
-test('parseEnv: комментарии, кавычки, export, BOM, CRLF', () => {
-  const env = parseEnv('﻿# c\r\nA=1\r\nexport B = два # хвост\nC="x # y" # z\nD=\'q\'\n=bad\n1X=bad\nE=a#b\n');
+test('parseEnv: comments, quotes, export, BOM, CRLF', () => {
+  const env = parseEnv('﻿# c\r\nA=1\r\nexport B = два # tail\nC="x # y" # z\nD=\'q\'\n=bad\n1X=bad\nE=a#b\n');
   assert.deepEqual(env, { A: '1', B: 'два', C: 'x # y', D: 'q', E: 'a#b' });
 });
 
-test('loadConfig: значения по умолчанию без .env', () => {
-  const cfg = loadConfig({ root: tmpdir(), env: {}, file: 'нет-такого.env' });
+test('loadConfig: defaults without .env', () => {
+  const cfg = loadConfig({ root: tmpdir(), env: {}, file: 'missing.env' });
   assert.equal(cfg.port, 3000);
   assert.equal(cfg.siteUrl, 'http://localhost:3000');
   assert.deepEqual(cfg.langs, ['en']);
@@ -20,7 +20,7 @@ test('loadConfig: значения по умолчанию без .env', () => {
   assert.equal(cfg.isProd, false);
 });
 
-test('loadConfig: окружение сильнее файла, пустое считается незаданным', () => {
+test('loadConfig: environment beats the file, empty counts as unset', () => {
   const root = mkdtempSync(join(tmpdir(), 'nbs-'));
   try {
     writeFileSync(join(root, '.env'), 'PORT=4000\nLANGS=lt,en,ru\nDEFAULT_LANG=lt\nSITE_URL=https://example.com/\n');
@@ -35,42 +35,42 @@ test('loadConfig: окружение сильнее файла, пустое с�
   }
 });
 
-test('loadConfig: все ошибки собираются разом', () => {
+test('loadConfig: all errors are collected at once', () => {
   assert.throws(
     () => loadConfig({ root: tmpdir(), file: 'x', env: { PORT: '99999', SITE_URL: 'ftp://a', LANGS: 'en,en', DEFAULT_LANG: 'ru', COOKIE_SECURE: 'maybe', TRUST_PROXY: '-1' } }),
     (err) => err instanceof ConfigError && err.problems.length === 6,
   );
 });
 
-test('loadConfig: объект заморожен', () => {
+test('loadConfig: the object is frozen', () => {
   const cfg = loadConfig({ root: tmpdir(), env: {}, file: 'x' });
   assert.throws(() => { 'use strict'; cfg.port = 1; }, TypeError);
 });
 
-test('loadConfig: вложенные langs и dirs заморожены', () => {
+test('loadConfig: nested langs and dirs are frozen', () => {
   const cfg = loadConfig({ root: tmpdir(), env: {}, file: 'x' });
   assert.throws(() => cfg.langs.push('xx'), TypeError);
   assert.throws(() => { cfg.dirs.public = '/'; }, TypeError);
 });
 
-test('loadConfig: production требует SESSION_SECRET, setup.js может отключить проверку', () => {
+test('loadConfig: production requires SESSION_SECRET, setup.js can disable the check', () => {
   const base = { root: tmpdir(), file: 'x' };
   assert.throws(() => loadConfig({ ...base, env: { NODE_ENV: 'production' } }), ConfigError);
   assert.equal(loadConfig({ ...base, env: { NODE_ENV: 'production' }, requireSecret: false }).isProd, true);
   assert.equal(loadConfig({ ...base, env: { NODE_ENV: 'production', SESSION_SECRET: 's' } }).sessionSecret, 's');
 });
 
-test('loadConfig: PORT=0 требует явный SITE_URL', () => {
+test('loadConfig: PORT=0 requires an explicit SITE_URL', () => {
   const base = { root: tmpdir(), file: 'x' };
   assert.throws(() => loadConfig({ ...base, env: { PORT: '0' } }), ConfigError);
   assert.equal(loadConfig({ ...base, env: { PORT: '0', SITE_URL: 'http://localhost:1' } }).port, 0);
 });
 
-test('loadConfig: язык api зарезервирован', () => {
+test('loadConfig: the api language is reserved', () => {
   assert.throws(() => loadConfig({ root: tmpdir(), file: 'x', env: { LANGS: 'en,api' } }), ConfigError);
 });
 
-test('loadConfig: TRUST_PROXY, COOKIE_SECURE, SITE_URL с путём, DEFAULT_LANG по умолчанию', () => {
+test('loadConfig: TRUST_PROXY, COOKIE_SECURE, SITE_URL with a path, DEFAULT_LANG default', () => {
   const cfg = loadConfig({ root: tmpdir(), file: 'x', env: { TRUST_PROXY: '2', COOKIE_SECURE: 'TRUE', SITE_URL: 'https://a.com/sub/', LANGS: 'ru,en' } });
   assert.equal(cfg.trustProxy, 2);
   assert.equal(cfg.cookieSecure, true);

@@ -1,4 +1,4 @@
-// Команды setup.js. Сейчас: мастер установки (без команды). Остальные команды добавляются позже.
+// setup.js commands. Currently: the setup wizard (no command). Other commands are added later.
 import { parseArgs } from 'node:util';
 import { createInterface } from 'node:readline/promises';
 import { dirname, join } from 'node:path';
@@ -15,25 +15,25 @@ import { readFile } from 'node:fs/promises';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PLANNED = Object.keys(COMMANDS);
 
-const HELP = `Использование: node setup.js [команда] [флаги]
+const HELP = `Usage: node setup.js [command] [flags]
 
-Без команды запускается мастер установки: создаёт или дополняет .env (заданные значения не
-перезаписываются), генерирует секрет сессий и применяет миграции ядра. Повторный запуск безопасен.
+Without a command the setup wizard runs: it creates or completes .env (values that are already set
+are not overwritten), generates the session secret and applies the core migrations. Running it again is safe.
 
-Флаги мастера (то же можно передать переменными окружения PORT, SITE_URL, LANGS и т.д.):
+Wizard flags (the same can be passed through the environment variables PORT, SITE_URL, LANGS, etc.):
   --port, --site-url, --langs, --default-lang, --trust-proxy, --pg-url, --node-env
-  --yes, -y    без вопросов: взять значения из флагов, окружения и .env.example
-  --help, -h   эта справка
+  --yes, -y    no questions: take values from flags, the environment and .env.example
+  --help, -h   this help
 
-Команды модулей (если модуль установлен): passwd <логин> — сброс пароля (модуль auth).
-Для запуска без диалога пароль первого админа и нового пароля берётся из окружения: ADMIN_LOGIN, ADMIN_PASSWORD.
-Команды модулей и резервных копий:
-  add <https://github.com/владелец/репозиторий[@тег]>   установить модуль (чужой код: нужно подтверждение или --yes)
-  install                установить модули из modules.lock (на чистом клоне)
-  update [имя]           обновить модули с проверкой совместимости
-  remove <имя> [--purge] удалить модуль (данные остаются; --purge удаляет их после отдельного подтверждения)
-  list                   список модулей и их состояние
-  backup                 копия SQLite в data/backup/ (хранятся последние BACKUP_KEEP)`;
+Module commands (if the module is installed): passwd <login> — reset a password (auth module).
+For a run without a dialog, the first admin's password and the new password are taken from the environment: ADMIN_LOGIN, ADMIN_PASSWORD.
+Module and backup commands:
+  add <https://github.com/owner/repository[@tag]>   install a module (third-party code: confirmation or --yes required)
+  install                install modules from modules.lock (on a clean clone)
+  update [name]          update modules with a compatibility check
+  remove <name> [--purge] remove a module (data is kept; --purge deletes it after a separate confirmation)
+  list                   list modules and their state
+  backup                 copy SQLite to data/backup/ (the last BACKUP_KEEP are kept)`;
 
 const OPTIONS = {
   port: { type: 'string' },
@@ -48,7 +48,7 @@ const OPTIONS = {
   help: { type: 'boolean', short: 'h' },
 };
 
-/** Возвращает код выхода процесса. Параметры нужны тестам: root, env, stdin, stdout. */
+/** Returns the process exit code. The parameters are for tests: root, env, stdin, stdout. */
 export async function main(argv, { root = ROOT, env = process.env, stdin = process.stdin, stdout = process.stdout, deps } = {}) {
   const out = (line = '') => { stdout.write(line + '\n'); };
   let parsed;
@@ -56,28 +56,28 @@ export async function main(argv, { root = ROOT, env = process.env, stdin = proce
     parsed = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true, strict: true });
   } catch (err) {
     out(err.message);
-    out('Справка: node setup.js --help');
+    out('Help: node setup.js --help');
     return 2;
   }
   const { values: flags, positionals } = parsed;
   if (flags.help) { out(HELP); return 0; }
   const command = positionals[0];
   if (command && !/^[a-z][a-z0-9-]*$/.test(command)) {
-    out(`Неизвестная команда «${command.slice(0, 40)}».`);
-    out('Справка: node setup.js --help');
+    out(`Unknown command "${command.slice(0, 40)}".`);
+    out('Help: node setup.js --help');
     return 2;
   }
 
   const interactive = !flags.yes && !!stdin.isTTY && !!stdout.isTTY;
   let rl;
   let ask;
-  let prompt = async () => null; // без диалога вопросов нет: значения берутся из окружения
+  let prompt = async () => null; // without a dialog there are no questions: values come from the environment
   if (interactive) {
     rl = createInterface({ input: stdin, output: stdout });
-    const closed = new Promise((_, reject) => rl.once('close', () => reject(new Error('Ввод прерван'))));
-    closed.catch(() => {}); // отказ учитывается только внутри race
+    const closed = new Promise((_, reject) => rl.once('close', () => reject(new Error('Input interrupted'))));
+    closed.catch(() => {}); // the rejection is only handled inside race
     ask = async (label, def) => (await Promise.race([rl.question(`${label} [${def}]: `), closed])).trim();
-    // Ввод пароля без эха: подсказку пишем сами, а то, что печатает readline, подавляем.
+    // Password input without echo: we print the prompt ourselves and suppress what readline prints.
     rl.mute = false;
     const origWrite = rl._writeToOutput?.bind(rl);
     if (origWrite) rl._writeToOutput = (str) => { if (!rl.mute) origWrite(str); };
@@ -86,7 +86,7 @@ export async function main(argv, { root = ROOT, env = process.env, stdin = proce
       if (hidden) { stdout.write(text); rl.mute = true; }
       try {
         const raw = await Promise.race([rl.question(hidden ? '' : text), closed]);
-        const answer = hidden ? raw.replace(/[\r\n]+$/, '') : raw.trim(); // пароль не обрезаем: в форме входа он тоже не обрезается
+        const answer = hidden ? raw.replace(/[\r\n]+$/, '') : raw.trim(); // do not trim the password: the login form does not trim it either
         return answer === '' && def !== undefined ? def : answer;
       } finally { if (hidden) { rl.mute = false; stdout.write('\n'); } }
     };
@@ -95,15 +95,15 @@ export async function main(argv, { root = ROOT, env = process.env, stdin = proce
   let db;
   try {
     if (command && !PLANNED.includes(command)) {
-      // Команда модуля (например passwd): нужна готовая .env и база.
+      // A module command (e.g. passwd): needs a ready .env and database.
       const config = loadConfig({ root, env });
       db = await openDatabases(config, { debug() {}, info() {}, warn: out, error: out }, { pgModule: deps?.pgModule });
       const code = await runModuleCommand(command, { config, db, out, prompt, env, flags, args: positionals.slice(1) });
-      if (code === null) { out(`Неизвестная команда «${command}» (или нужный модуль не установлен).`); out('Справка: node setup.js --help'); return 2; }
+      if (code === null) { out(`Unknown command "${command}" (or the required module is not installed).`); out('Help: node setup.js --help'); return 2; }
       return code;
     }
     if (command) {
-      const config = loadConfig({ root, env, requireSecret: false }); // на чистом клоне .env может не быть
+      const config = loadConfig({ root, env, requireSecret: false }); // a clean clone may have no .env
       db = await openDatabases(config, { debug() {}, info() {}, warn: out, error: out }, { pgModule: deps?.pgModule });
       const { version: coreVersion } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
       try {
@@ -115,24 +115,24 @@ export async function main(argv, { root = ROOT, env = process.env, stdin = proce
       }
     }
     const result = await runWizard({ root, flags, env, ask, out });
-    out(result.created ? '.env создан.' : result.written.length ? '.env дополнен.' : '.env уже в порядке, не меняю.');
-    if (result.secretGenerated) out('Секрет сессий (SESSION_SECRET) сгенерирован и записан в .env.');
+    out(result.created ? '.env created.' : result.written.length ? '.env updated.' : '.env is already in order, leaving as is.');
+    if (result.secretGenerated) out('Session secret (SESSION_SECRET) generated and written to .env.');
 
     const config = loadConfig({ root, env });
     const log = { debug() {}, info: out, warn: out, error: out };
     if (config.pgUrl && !existsSync(join(root, 'node_modules', 'pg'))) {
-      out('Postgres выбран: устанавливаю пакет pg...');
+      out('Postgres selected: installing the pg package...');
       await (deps?.npm ?? realNpm).add(root, 'pg@8');
     }
     db = await openDatabases(config, log, { pgModule: deps?.pgModule });
-    out('База данных готова.');
+    out('Database ready.');
     const failed = await runModuleSetups({ config, db, out, prompt, env, flags });
-    if (failed) { out(`Установка модулей завершилась с ошибками: ${failed}.`); return 1; }
+    if (failed) { out(`Module setup finished with errors: ${failed}.`); return 1; }
     out();
-    out('Готово. Запуск: npm start');
+    out('Done. Start with: npm start');
     return 0;
   } catch (err) {
-    out(err instanceof ConfigError ? err.message : `Ошибка: ${err.message}`);
+    out(err instanceof ConfigError ? err.message : `Error: ${err.message}`);
     if (!(err instanceof ConfigError) && env.DEBUG) out(err.stack);
     return 1;
   } finally {

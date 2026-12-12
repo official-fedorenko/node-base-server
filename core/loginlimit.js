@@ -1,50 +1,50 @@
-// Лимит попыток входа в памяти (после перезапуска сбрасывается). Блокировки аккаунта нет:
-// иначе чужой аккаунт можно заблокировать. Вместо неё очередь на логин: каждая следующая неудача
-// отодвигает время, когда логин принимает следующую попытку, а параллельные запросы встают в эту очередь.
-// Попытка засчитывается как неудача сразу при входе; успех объявляет обработчик входа явно (succeed()).
+// In-memory login attempt limit (reset on restart). There is no account lockout:
+// otherwise someone else's account could be locked. Instead there is a per-login queue: each further failure
+// pushes back the time when the login accepts the next attempt, and parallel requests join that queue.
+// An attempt counts as a failure right on entry; the login handler declares success explicitly (succeed()).
 import { isIP } from 'node:net';
 import { HttpError } from './errors.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Ключ адреса: IPv4 как есть, IPv6 по первым 64 битам (у клиента обычно целая сеть /64). */
+/** Address key: IPv4 as is, IPv6 by the first 64 bits (a client usually has a whole /64 network). */
 export function ipKey(ip) {
-  const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(String(ip)); // IPv4 в шестнадцатеричной записи
+  const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(String(ip)); // IPv4 in hexadecimal notation
   if (mapped) { const hi = parseInt(mapped[1], 16); const lo = parseInt(mapped[2], 16); return `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`; }
   if (isIP(ip) !== 6) return ip;
   let [head, tail = ''] = ip.toLowerCase().split('::');
   const h = head ? head.split(':') : [];
   const t = tail && ip.includes('::') ? tail.split(':') : [];
-  if (!ip.includes('::') && h.length < 8) return ip; // нестандартная запись: оставляем как есть
+  if (!ip.includes('::') && h.length < 8) return ip; // non-standard notation: keep as is
   const groups = ip.includes('::') ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t] : h;
   return groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':') + '::/64';
 }
 
 export function createLoginLimiter({
-  windowMs = 15 * 60_000, // окно, после которого счётчик забывается
-  ipMax = 30, // неудач с одного адреса в окне до ответа 429
-  loginFree = 2, // столько неудач по логину подряд без задержки
-  delayStep = 500, // прирост интервала между попытками за каждую следующую неудачу
-  delayMax = 8000, // потолок интервала между попытками одного логина
-  maxWait = 20_000, // дольше этого в очереди логина не ждём: ответ 429 (укладываемся в requestTimeout)
+  windowMs = 15 * 60_000, // window after which the counter is forgotten
+  ipMax = 30, // failures from one address within the window before answering 429
+  loginFree = 2, // this many consecutive failures per login without delay
+  delayStep = 500, // interval increase between attempts for each further failure
+  delayMax = 8000, // cap on the interval between attempts of one login
+  maxWait = 20_000, // we do not wait in the login queue longer than this: answer 429 (stay within requestTimeout)
   maxEntries = 10_000,
   now = Date.now,
 } = {}) {
-  const ips = new Map(); // ключ адреса -> { n, at }
-  const logins = new Map(); // логин -> { n, at, nextAt }
+  const ips = new Map(); // address key -> { n, at }
+  const logins = new Map(); // login -> { n, at, nextAt }
 
   function touch(map, key, t, fresh) {
     let e = map.get(key);
     if (!e || (t - e.at > windowMs && (e.nextAt ?? 0) <= t)) e = fresh();
-    map.delete(key); // обновляем порядок вставки: старые записи вытесняются первыми
+    map.delete(key); // refresh insertion order: old entries are evicted first
     map.set(key, e);
     if (map.size > maxEntries) map.delete(map.keys().next().value);
     return e;
   }
-  const tooMany = (retry) => new HttpError(429, 'Слишком много попыток входа', { headers: { 'Retry-After': String(Math.max(1, Math.ceil(retry / 1000))) } });
+  const tooMany = (retry) => new HttpError(429, 'Too many login attempts', { headers: { 'Retry-After': String(Math.max(1, Math.ceil(retry / 1000))) } });
 
   return {
-    /** До чтения тела. Бросает 429, если адрес исчерпал лимит. */
+    /** Before reading the body. Throws 429 if the address has used up its limit. */
     begin(ip) {
       const t = now();
       const e = touch(ips, ipKey(ip), t, () => ({ n: 0, at: t }));
@@ -54,7 +54,7 @@ export function createLoginLimiter({
       let le = null;
       let done = false;
       return {
-        /** После чтения тела: ждёт свою очередь по логину. */
+        /** After reading the body: waits its turn for the login. */
         async login(name) {
           const key = String(name ?? '').trim().toLowerCase().slice(0, 100);
           const t2 = now();
@@ -67,7 +67,7 @@ export function createLoginLimiter({
           le.nextAt = start + spacing;
           if (start > t2) await sleep(start - t2);
         },
-        /** Успешный вход: очередь логина сбрасывается, адрес получает назад одну попытку. */
+        /** Successful login: the login queue is reset, the address gets one attempt back. */
         succeed() {
           if (done) return;
           done = true;
