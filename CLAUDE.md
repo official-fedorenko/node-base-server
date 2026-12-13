@@ -219,6 +219,10 @@ Almost all projects are multilingual, so i18n lives in the core.
 
 The look is a theme: `themes/<name>/` with `theme.json` (name = folder, title, version, `kind` site/admin, optional `styles` per area), `views/` and `public/` (served only at `/themes/<name>/`). Never code. Two slots (`theme.site`, `theme.admin` in `settings`), selected in the admin (`/admin/themes`), applied at once; the route option `area: 'admin'` marks admin pages. View lookup: active theme, project `views/`, modules, then the `default` theme (always present, the fallback for a missing choice). Stylesheets declared in `theme.json` are added to `{{head}}` by the core (the template engine forbids substitutions in `<link href>`). Per-user theme choice (a profile page) and installing themes from GitHub are later steps; pages with editable content come as a `pages` module.
 
+### Notifications (core/flash.js)
+
+System messages are toasts shown over the page (bottom right in the stock theme), never in the page flow. API: `res.flash(type, key, params)` (signed one-time `flash` cookie, for a redirect; text from the dictionary key), `data.toasts` and the older `message`/`messageOk`/`messageBad` context values of `app.render` (converted by the core). Types: ok, error, info. Themes render them with `{{> toasts}}` in their layouts. Validation errors of a form stay in the form.
+
 ### Language packs (core/langs.js)
 
 The template and its modules ship English only. Other interface languages are **language packs**: data, never code. A pack is `pack.json` (`code`, `title`, `version`, optional `core` range) and a flat `messages.json` for the core and all modules. Limits: 2 MB per file, 20,000 keys, 2,000 characters per value, no control characters, no markup (`<` followed by a letter, `/`, `!` or `?`), code of 2-3 Latin letters (`en` built in, `api` reserved). The validator rebuilds the pack from known fields; only these two files are ever read from a downloaded repository.

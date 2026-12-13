@@ -185,5 +185,6 @@
   "home.f3.title": "Kalbos",
   "home.f3.text": "Anglų kalba įtaisyta. Kitas kalbas pridėkite paketais iš administravimo arba iš GitHub.",
   "home.cta.title": "Pritaikykite sau",
-  "home.cta.text": "Administravime atidarykite „Puslapiai“ ir sukurkite pradžios puslapį: šis tekstas bus pakeistas jūsų."
+  "home.cta.text": "Administravime atidarykite „Puslapiai“ ir sukurkite pradžios puslapį: šis tekstas bus pakeistas jūsų.",
+  "site.close": "Uždaryti"
 }

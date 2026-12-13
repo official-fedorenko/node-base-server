@@ -12,4 +12,3 @@
 <form method="post" action="/admin/lang" style="display:inline"><input type="hidden" name="next" value="{{here}}">{{#each uiLangs}}<button type="submit" name="lang" value="{{code}}"{{#if current}} aria-current="true" disabled="disabled"{{/if}}>{{code}}</button> {{/each}}</form>
 {{/if}}
 </nav>
-{{#if message}}<p class="{{#if messageOk}}ok{{/if}}{{#if messageBad}}error{{/if}}" role="status">{{message}}</p>{{/if}}

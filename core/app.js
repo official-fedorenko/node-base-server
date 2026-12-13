@@ -8,6 +8,7 @@ import { HttpError, sendError } from './errors.js';
 import { DEFAULT_BODY_LIMIT, parseBody, readBody, parseForm } from './body.js';
 import { join } from 'node:path';
 import { createViews } from './views.js';
+import { createFlash, collectToasts, FLASH_COOKIE } from './flash.js';
 import { createThemes } from './themes.js';
 import { loadI18n } from './i18n.js';
 import { resolveRequest, localizedPath } from './lang.js';
@@ -48,6 +49,7 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
   let sitemapCache = null; // { at, value }
   const views = createViews({ dirs: [config.dirs.views], cache: config.isProd });
   const themes = createThemes({ config, db, log });
+  const flash = createFlash(config.sessionSecret || 'dev-only-session-key');
   const hasher = createPasswordHasher(passwordOptions);
   const limiter = createLoginLimiter(loginLimitOptions);
   const sessions = db ? createSessions({ db, config }) : null;
@@ -146,6 +148,16 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
       langs: config.multiLang && localized ? langs.map((code) => ({ code, url: localizedPath(config, code, path), current: code === req.lang })) : [],
     };
     const head = buildHead(config, { lang: req.lang, path, title: data.title, description: data.description, langs: opts.langs, localized });
+    // Notifications: a one-time cookie from res.flash, data.toasts and the older data.message.
+    let flashed = null;
+    const sealed = cookieValue(req.headers.cookie, FLASH_COOKIE);
+    if (sealed) {
+      const f = flash.open(sealed);
+      if (f) flashed = { type: f.type, text: app.t(req.lang, f.key, f.params) };
+      res.appendHeader('Set-Cookie', `${FLASH_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${isSecure(req, config) ? '; Secure' : ''}`);
+    }
+    ctx.toasts = collectToasts({ flashed, data });
+    ctx.message = '';
     const theme = await themes.pick(opts.area ?? 'site');
     const links = theme ? theme.styles[opts.area ?? 'site'].map((f) => `<link rel="stylesheet" href="/themes/${theme.name}/${f}">`).join('\n') : '';
     const html = await views.render(view, ctx, { t: (key, params) => app.t(req.lang, key, params), head: links ? `${head}\n${links}` : head }, themes.viewDirs(theme));
@@ -231,6 +243,10 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     if (shuttingDown) res.setHeader('Connection', 'close'); // so a keep-alive connection does not outlive shutdown
     extend(res);
+    // res.flash(type, key, params): a notification that survives the redirect that follows (see core/flash.js).
+    res.flash = (type, key, params) => {
+      res.appendHeader('Set-Cookie', `${FLASH_COOKIE}=${flash.seal({ type, key, params })}; Path=/; Max-Age=60; HttpOnly; SameSite=Lax${isSecure(req, config) ? '; Secure' : ''}`);
+    };
 
     try {
       if (raw === '*' && req.method === 'OPTIONS') { res.writeHead(204, { Allow: 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS' }); res.end(); return; }

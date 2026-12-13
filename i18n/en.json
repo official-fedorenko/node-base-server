@@ -16,5 +16,6 @@
   "home.f3.title": "Languages",
   "home.f3.text": "English is built in. Add more languages as packs, from the admin or from GitHub.",
   "home.cta.title": "Make it yours",
-  "home.cta.text": "In the admin open Pages and create a home page: this text is then replaced by yours."
+  "home.cta.text": "In the admin open Pages and create a home page: this text is then replaced by yours.",
+  "site.close": "Close"
 }

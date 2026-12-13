@@ -93,3 +93,15 @@ th { color: var(--muted); font-weight: 600; font-size: .8rem; text-transform: up
 .bar-nav form.inline { display: flex; align-items: center; }
 button.link { font: inherit; font-weight: 550; line-height: inherit; }
 .bar-nav button, button.link { margin: 0; }
+
+/* notifications: over the page, bottom right, never in the page flow (see core/flash.js) */
+.toasts { position: fixed; right: 1.25rem; bottom: 1.25rem; z-index: 100; display: flex; flex-direction: column; gap: .6rem; width: min(24rem, calc(100vw - 2.5rem)); pointer-events: none; }
+.toast { pointer-events: auto; display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; padding: .8rem 1rem; background: var(--card); color: var(--fg); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: var(--radius-s); box-shadow: 0 8px 28px rgba(16, 24, 40, .22); animation: toast-in .28s ease-out both, toast-out .4s ease-in 7s forwards; }
+.toast.ok { border-left-color: var(--ok); }
+.toast.error { border-left-color: var(--error); }
+.toast:hover { animation-play-state: running, paused; }
+.toast-x { margin: 0; padding: 0 .25rem; background: none; border: 0; color: var(--muted); font-size: 1.25rem; line-height: 1; }
+.toast-x:hover { color: var(--fg); filter: none; }
+@keyframes toast-in { from { opacity: 0; transform: translateX(2rem); } to { opacity: 1; transform: none; } }
+@keyframes toast-out { to { opacity: 0; transform: translateX(2rem); visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { .toast { animation: toast-out .01s linear 7s forwards; } }

@@ -34,7 +34,7 @@ export function registerLanguages(app, { render, back, opts }) {
     const bundled = (await listBundled(config)).filter((b) => !byCode.has(b.code)).map((b) => ({ code: b.code, title: b.title, version: b.version }));
     const reason = flash.get(req.user.id) ?? '';
     flash.delete(req.user.id);
-    return render(req, res, 'admin/languages', { languages, pending, hasPending: pending.length > 0, bundled, hasBundled: bundled.length > 0, reason, hasReason: reason !== '' });
+    return render(req, res, 'admin/languages', { languages, pending, hasPending: pending.length > 0, bundled, hasBundled: bundled.length > 0, toasts: reason ? [{ type: 'error', text: reason }] : [] });
   }, opts);
 
   router.post('/admin/languages/install', async (req, res) => {

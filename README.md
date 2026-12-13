@@ -137,6 +137,15 @@ Slug changes do not create redirects, and the core sets no Content-Security-Poli
 
 The `pages` module (a separate repository, installed with `node setup.js add`) stores pages in SQLite and edits them at `/admin/pages`; see its README. The core hooks it uses, open to any module: `app.setHomeHandler(fn)` (`fn(req, res)` returns true if it sent the home page, otherwise the stock one is shown), `app.addFallbackHandler(fn)` (asked for GET and HEAD requests that matched no route and no static file, only on prefixed paths, or on any path with one language; returns true if it answered; a top-level `/:slug` route is deliberately not used because it would also take files of `public/` and redirect unknown unprefixed paths), `app.routePaths()` and `app.adminLinks` (items `{href, key}` with a dictionary key; shown in the admin menu after the built-in links).
 
+### Notifications (toasts)
+
+System messages ("Done", "Saved", an error reason) are shown over the page, bottom right, and never in the page flow, so the layout does not jump. This is the standard for all modules (`core/flash.js`):
+
+- `res.flash('ok' | 'error' | 'info', 'module.msg.key', {param: value})` before a redirect: a signed one-time cookie, translated by the next page (the text must be a dictionary key, nobody can make the site say something else).
+- `app.render(req, res, view, {toasts: [{type, text}]})` for the page being rendered.
+- The older `message` / `messageOk` / `messageBad` context values are turned into a toast by the core, so existing modules need no change; do not print them in the page flow.
+- A theme shows them with `{{> toasts}}` in its layouts (the stock partial is used when a theme does not provide its own). Form validation errors stay next to the form.
+
 ### Language packs
 
 A pack is data only: `pack.json` (`code`, `title`, `version`, optional `core` range) and `messages.json` (one flat `"key": "text"` dictionary for the core and all modules; module keys start with the module name). Nothing from a pack is executed. Limits: 2 MB per file, 20,000 keys, 2,000 characters per text, no control characters, no HTML (translations are plain text), the code is 2-3 Latin letters (`en` is built in, `api` is reserved).

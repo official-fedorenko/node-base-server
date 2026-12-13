@@ -1,0 +1,14 @@
+{{#if toasts}}
+<div class="toasts" aria-live="polite">
+{{#each toasts}}<div class="toast {{type}}" role="status"><span>{{text}}</span><button type="button" class="toast-x" aria-label="{{t 'site.close'}}">&times;</button></div>{{/each}}
+</div>
+<script>
+(function () {
+  document.querySelectorAll('.toast').forEach(function (t) {
+    var timer = setTimeout(function () { t.remove(); }, 7000);
+    t.addEventListener('mouseenter', function () { clearTimeout(timer); });
+    t.querySelector('.toast-x').addEventListener('click', function () { t.remove(); });
+  });
+})();
+</script>
+{{/if}}
