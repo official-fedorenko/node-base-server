@@ -112,7 +112,7 @@ function checkSvg(text, rel) {
 }
 
 const URL_ATTRS = new Set(['href', 'src', 'action', 'formaction', 'poster', 'data', 'cite', 'background', 'ping', 'xlink:href', 'manifest']);
-const BANNED_TAGS = new Set(['script', 'set', 'animate', 'animatetransform', 'animatemotion', 'use', 'embed', 'object', 'iframe', 'base', 'applet', 'frame', 'frameset']);
+const BANNED_TAGS = new Set(['link', 'script', 'set', 'animate', 'animatetransform', 'animatemotion', 'use', 'embed', 'object', 'iframe', 'base', 'applet', 'frame', 'frameset']);
 
 /**
  * A theme from GitHub is "never code". The template is scanned tag by tag (quoted values are respected, so a ">" or a
@@ -132,6 +132,7 @@ function checkThemeHtml(text, rel) {
       const value = a[2] ?? a[3] ?? a[4] ?? '';
       if (name.startsWith('on')) fail(`${rel}: event attributes (${name}=) are not allowed in templates of an installed theme`);
       if (tag === 'meta' && name === 'http-equiv') fail(`${rel}: <meta http-equiv> is not allowed in templates of an installed theme`);
+      if (name === 'srcset' || name === 'imagesrcset') fail(`${rel}: ${name} is not allowed in templates of an installed theme`);
       if (name === 'srcdoc') fail(`${rel}: srcdoc is not allowed in templates of an installed theme`);
       if (URL_ATTRS.has(name) || name === 'xlink:href') {
         const literal = value.replace(/\{\{[^}]*\}\}/g, '');
@@ -139,7 +140,7 @@ function checkThemeHtml(text, rel) {
         const cleaned = literal.replace(/[\t\n\r]/g, '').replace(/^[\x00-\x20]+/, '');
         const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(cleaned);
         if (scheme && !['http', 'https', 'mailto'].includes(scheme[1].toLowerCase())) fail(`${rel}: links with the scheme "${scheme[1]}:" are not allowed in templates of an installed theme`);
-        if (/^[\/]{2}/.test(cleaned)) fail(`${rel}: protocol-relative links are not allowed in templates of an installed theme`);
+        if (/^[\\/]{2}/.test(cleaned)) fail(`${rel}: protocol-relative links are not allowed in templates of an installed theme`);
       }
     }
   }
@@ -160,7 +161,7 @@ async function checkTemplate(source, rel, partials) {
     }
     return { id: `missing:${name}`, source: '' };
   };
-  try { await compileTemplate(source, { name: rel, resolvePartial }); } catch (err) { fail(`${rel}: the template does not compile: ${String(err.message).split('\n')[0].slice(0, 200)}`); }
+  try { await compileTemplate(source, { name: rel, resolvePartial, strict: true }); } catch (err) { fail(`${rel}: the template does not compile: ${String(err.message).split('\n')[0].slice(0, 200)}`); }
 }
 
 /** Reads theme.json from the repository root; returns the parsed object (limits: regular file, up to 256 KB). */

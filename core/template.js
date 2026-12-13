@@ -368,7 +368,11 @@ const BLOCKS = { '#if': 'if', '#unless': 'unless', '#each': 'each' };
  * Returns { render(ctx, env) -> string, layout: layout name or null }.
  * env: { t(key, params), content (for {{@content}}), head (HTML for {{head}}) }.
  */
-export async function compileTemplate(source, { name = 'template', resolvePartial, id = name, stack = [], depth = 0, memo = new Map() } = {}) {
+// Extra constructs refused for templates of installed themes (strict mode): markup whose parsing differs between the
+// browser and any scanner (comments, CDATA, processing instructions, RCDATA and raw-text elements).
+const STRICT_BANNED = /<\s*(?:!(?!doctype\s+html\s*>)|\?)|<\s*\/?\s*(?:textarea|title|style|script|link)\b/i;
+
+export async function compileTemplate(source, { name = 'template', resolvePartial, id = name, stack = [], depth = 0, memo = new Map(), strict = false } = {}) {
   if (typeof source !== 'string' || source.length > MAX_SOURCE) throw new TemplateError('template is not a string or is larger than 1 MB', { name });
   if (depth > MAX_DEPTH) throw new TemplateError('partials are nested too deeply', { name });
   const tokens = tokenize(source, name);
@@ -385,6 +389,7 @@ export async function compileTemplate(source, { name = 'template', resolvePartia
   for (let ti = 0; ti < tokens.length; ti++) {
     const tok = tokens[ti];
     if (tok.type === 'text') {
+      if (strict && STRICT_BANNED.test(tok.value)) throw new TemplateError('comments, <?, <![CDATA[, <!ENTITY, <textarea>, <title>, <style>, <script> and <link> are not allowed in templates of an installed theme', at(tok.line));
       if (BANNED_TEXT.test(tok.value)) throw new TemplateError('unsupported HTML construct (<!-->, --!>, noscript, xmp, iframe, noembed, noframes, plaintext): the context state machine would diverge from the browser', at(tok.line));
       if ((RAW_MODES.has(tracker.s.raw) && tok.value.includes('<!--')) || /<(?:script|style)\b[^>]*>[^]*<!--/i.test(tok.value)) throw new TemplateError('<!-- inside <script> and <style> is forbidden', at(tok.line));
       if (tok.value.trim()) started = true;
@@ -395,6 +400,8 @@ export async function compileTemplate(source, { name = 'template', resolvePartia
     const ctx = at(tok.line);
     const inner = tok.inner;
     const pos = tracker.position();
+    // A block or partial inside a tag could rebuild a tag or attribute name out of pieces the checks cannot see.
+    if (strict && !tok.triple && pos.kind === 'tag' && /^(?:#|\/|else\b|>)/.test(inner)) throw new TemplateError('blocks and partials are not allowed inside a tag in templates of an installed theme', ctx);
 
     /** Checking where the substitution sits. kind: value | json | structural. Returns the output mode. */
     const place = (kind, { triple = false } = {}) => {
@@ -511,7 +518,7 @@ export async function compileTemplate(source, { name = 'template', resolvePartia
       if (stack.includes(resolved.id) || resolved.id === id) throw new TemplateError(`partial "${partialName}" includes itself`, ctx);
       let compiled = memo.get(resolved.id);
       if (!compiled) {
-        compiled = await compileTemplate(resolved.source, { name: `${partialName}`, resolvePartial, id: resolved.id, stack: [...stack, id], depth: depth + 1, memo });
+        compiled = await compileTemplate(resolved.source, { name: `${partialName}`, resolvePartial, id: resolved.id, stack: [...stack, id], depth: depth + 1, memo, strict });
         memo.set(resolved.id, compiled);
       }
       if (compiled.layout) throw new TemplateError(`{{layout}} cannot be used in partial "${partialName}"`, ctx);
