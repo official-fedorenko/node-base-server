@@ -138,6 +138,8 @@ test('install: every rejection rule names the file', async () => {
     await rejects(p, add({ 'public/README': 'x' }), /public\/README: .*"\(none\)"/);
     await rejects(p, add({ 'views/x.js': '1' }), /views\/x\.js: .*only \.html/);
     await rejects(p, add({ 'views/x.txt': '1' }), /views\/x\.txt/);
+    // a .gitkeep placeholder is skipped, not an error, and not copied
+    assert.ok(!existsSync(join(p.config.dirs.themes, (await install(p, add({ 'views/.gitkeep': '', 'public/img/.gitkeep': '' }))).name, 'views', '.gitkeep')));
     // path rules
     await rejects(p, add({ 'public/.hidden.css': 'a{}' }), /\.hidden\.css: the file name is not allowed/);
     await rejects(p, add({ 'public/a b.css': 'a{}' }), /a b\.css: the file name is not allowed/);

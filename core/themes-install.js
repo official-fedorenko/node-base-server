@@ -49,6 +49,7 @@ async function collect(repo) {
     for (const name of (await readdir(abs)).sort()) {
       const childRel = `${rel}/${name}`;
       const childAbs = join(abs, name);
+      if (name === '.gitkeep') continue; // a placeholder for an empty folder: harmless, and not copied into the installed theme
       checkSegment(name, childRel);
       const st = await lstat(childAbs);
       if (st.isSymbolicLink()) fail(`${childRel}: symbolic links are not allowed`);
