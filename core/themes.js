@@ -6,12 +6,53 @@
 import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { createStatic } from './static.js';
+import { isViewName } from './views.js';
 
 export const DEFAULT_THEME = 'default';
 export const AREAS = ['site', 'admin'];
 const NAME_RE = /^[a-z][a-z0-9-]{0,31}$/;
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
 const CSS_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,60}\.css$/;
+
+const FIELD_NAME_RE = /^[a-z][a-z0-9_]{0,31}$/;
+const FIELD_TYPES = new Set(['text', 'textarea', 'html', 'url']);
+const LANG_KEY_RE = /^[a-z]{2,3}$/;
+export const MAX_TEMPLATE_FIELDS = 50;
+
+/** A {lang: text} map (labels, titles): plain text, at most 100 characters each. */
+function readTexts(value, what) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value) || !Object.keys(value).length) throw new Error(`${what} must be an object like {"en": "Text"}`);
+  const out = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (!LANG_KEY_RE.test(k) || typeof v !== 'string' || !v.trim() || v.length > 100 || /[<>\u0000-\u001f]/.test(v)) throw new Error(`${what}: bad entry "${k.slice(0, 10)}"`);
+    out[k] = v.trim();
+  }
+  return Object.freeze(out);
+}
+
+/** The optional "pages" section: page templates for the pages module (view name and editable fields). */
+function readPages(raw) {
+  if (raw === undefined) return null;
+  const tpls = raw?.templates;
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw) || tpls === null || typeof tpls !== 'object' || Array.isArray(tpls)) throw new Error('pages must be an object like {"templates": {...}}');
+  const templates = {};
+  for (const [key, t] of Object.entries(tpls)) {
+    if (!NAME_RE.test(key)) throw new Error(`pages.templates: bad key "${key.slice(0, 40)}"`);
+    if (t === null || typeof t !== 'object' || Array.isArray(t)) throw new Error(`pages.templates.${key} must be an object`);
+    if (!isViewName(t.view)) throw new Error(`pages.templates.${key}.view is not a valid view name`);
+    const fields = t.fields ?? [];
+    if (!Array.isArray(fields) || fields.length > MAX_TEMPLATE_FIELDS) throw new Error(`pages.templates.${key}.fields: a list of up to ${MAX_TEMPLATE_FIELDS} fields`);
+    const seen = new Set();
+    const list = fields.map((f) => {
+      if (f === null || typeof f !== 'object' || !FIELD_NAME_RE.test(f.name) || seen.has(f.name)) throw new Error(`pages.templates.${key}: bad or repeated field name`);
+      if (!FIELD_TYPES.has(f.type)) throw new Error(`pages.templates.${key}.${f.name}: type must be text, textarea, html or url`);
+      seen.add(f.name);
+      return Object.freeze({ name: f.name, type: f.type, label: f.label === undefined ? Object.freeze({}) : readTexts(f.label, `pages.templates.${key}.${f.name}.label`) });
+    });
+    templates[key] = Object.freeze({ key, view: t.view, title: readTexts(t.title, `pages.templates.${key}.title`), fields: Object.freeze(list) });
+  }
+  return Object.freeze({ templates: Object.freeze(templates) });
+}
 
 /** Reads and checks one theme.json; returns the theme or throws an Error with the reason. */
 function readTheme(root, name) {
@@ -34,7 +75,7 @@ function readTheme(root, name) {
       styles[area] = list;
     }
   }
-  return { name, styles, title: raw.title.trim(), version: raw.version, kinds: [...new Set(kinds)], dir, viewsDir: join(dir, 'views'), publicDir: join(dir, 'public') };
+  return { name, styles, pages: readPages(raw.pages), title: raw.title.trim(), version: raw.version, kinds: [...new Set(kinds)], dir, viewsDir: join(dir, 'views'), publicDir: join(dir, 'public') };
 }
 
 /** Scans the themes folder. Broken themes are reported through log and skipped. */
@@ -73,6 +114,18 @@ export function createThemes({ config, db, log }) {
     list: () => [...themes.values()],
     get: (name) => themes.get(name),
     pick,
+    /**
+     * Page templates for the pages module: those of the given theme first, then those of the default theme
+     * for the keys the theme does not define (a theme without a "pages" section inherits them all).
+     * Item: { key, title: {lang: text}, view, fields: [{name, type, label}] }.
+     */
+    pageTemplates(theme) {
+      const out = new Map();
+      for (const t of [theme, themes.get(DEFAULT_THEME)]) {
+        for (const [key, tpl] of Object.entries(t?.pages?.templates ?? {})) if (!out.has(key)) out.set(key, tpl);
+      }
+      return [...out.values()];
+    },
     /** Folders for the view lookup: the active theme in front, the default theme as the last resort. */
     viewDirs(theme) {
       const base = themes.get(DEFAULT_THEME);

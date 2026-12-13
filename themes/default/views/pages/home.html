@@ -1,0 +1,6 @@
+{{layout 'base'}}
+<section class="hero">
+<h1>{{fields.hero_title}}</h1>
+{{#if fields.hero_text}}<p class="lead pre">{{fields.hero_text}}</p>{{/if}}
+{{#if fields.button_url}}<p><a class="button" href="{{fields.button_url}}">{{fields.button_text}}</a></p>{{/if}}
+</section>

@@ -257,3 +257,14 @@ test('themes: the page, selecting a theme (applies at once), bad choices, admin 
   const log = await db.sqlite.all("SELECT target FROM audit_log WHERE action = 'admin.theme.use' ORDER BY id");
   assert.deepEqual(log.map((l) => l.target), ['site:dark', 'site:default']);
 });
+
+test('links added by modules (app.adminLinks) appear in the admin menu', async () => {
+  const admin = await freshAdmin();
+  assert.ok(!/href="\/admin\/extra"/.test((await call('/admin/log', { headers: { Cookie: admin } })).text));
+  app.adminLinks.push({ href: '/admin/extra', key: 'admin.nav.log' });
+  try {
+    const r = await call('/admin/log', { headers: { Cookie: admin } });
+    assert.match(r.text, /<a href="\/admin\/extra">Action log<\/a>/);
+    assert.match((await call('/admin', { headers: { Cookie: admin } })).text, /href="\/admin\/extra"/);
+  } finally { app.adminLinks.pop(); }
+});

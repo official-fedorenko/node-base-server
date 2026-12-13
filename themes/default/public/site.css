@@ -31,3 +31,6 @@ th, td { text-align: left; padding: .5rem .6rem; border-bottom: 1px solid var(--
 th { color: var(--muted); font-weight: 550; font-size: .85rem; }
 .error { color: var(--error); }
 .ok { color: var(--ok); }
+
+.pre { white-space: pre-line; }
+textarea { display: block; width: 100%; min-height: 8rem; padding: .55rem .7rem; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); resize: vertical; }

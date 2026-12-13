@@ -26,6 +26,8 @@ export default async function register(app) {
       uiLangs: app.config.langs.map((c) => ({ code: c, current: c === req.lang })),
       hasUiLangs: app.config.langs.length > 1,
       here: req.path,
+      // Links added by other modules (app.adminLinks): { href, key } with a dictionary key.
+      extraLinks: app.adminLinks.map((l) => ({ href: l.href, label: app.t(req.lang, l.key) })),
       ...data,
     });
   };

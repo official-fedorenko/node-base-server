@@ -7,6 +7,9 @@ import { compileTemplate, TemplateError } from './template.js';
 const WIN_RESERVED = /^(?:con|prn|aux|nul|com\d|lpt\d)$/;
 const NAME_RE = /^[a-z0-9][a-z0-9_-]*(?:\/[a-z0-9][a-z0-9_-]*)*$/;
 
+/** True if the string is a valid view name (the rules used by the loader). */
+export const isViewName = (name) => typeof name === 'string' && NAME_RE.test(name) && !name.split('/').some((p) => WIN_RESERVED.test(p));
+
 /**
  * dirs: array of views folders (project first, then modules); may be changed after creation.
  * Returns { render(view, ctx, env) -> Promise<string>, clear() }.

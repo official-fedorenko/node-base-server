@@ -3,5 +3,26 @@
   "title": "Default",
   "version": "1.0.0",
   "kind": ["site", "admin"],
-  "styles": { "site": ["site.css"], "admin": ["admin.css"] }
+  "styles": { "site": ["site.css"], "admin": ["admin.css"] },
+  "pages": {
+    "templates": {
+      "home": {
+        "title": { "en": "Home page" },
+        "view": "pages/home",
+        "fields": [
+          { "name": "hero_title", "type": "text", "label": { "en": "Heading" } },
+          { "name": "hero_text", "type": "textarea", "label": { "en": "Intro text" } },
+          { "name": "button_text", "type": "text", "label": { "en": "Button text" } },
+          { "name": "button_url", "type": "url", "label": { "en": "Button link" } }
+        ]
+      },
+      "page": {
+        "title": { "en": "Text page" },
+        "view": "pages/page",
+        "fields": [
+          { "name": "body", "type": "html", "label": { "en": "Content (HTML)" } }
+        ]
+      }
+    }
+  }
 }

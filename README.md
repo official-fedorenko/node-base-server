@@ -129,6 +129,14 @@ themes/dark/
 - **The stock theme:** `themes/default` (a light/dark follows the system, colors are CSS variables at the top of `site.css`). `themes/dark` is a tiny example theme that only changes the colors. To make your own: copy a theme folder, rename it in `theme.json`, change what you need.
 - The site name in the header is `SITE_NAME` (default: the host of `SITE_URL`).
 
+### Editable pages (themes and the `pages` module)
+
+A theme may declare page templates in `theme.json`: `"pages": {"templates": {"home": {"title": {"en": "Home page"}, "view": "pages/home", "fields": [{"name": "hero_title", "type": "text", "label": {"en": "Heading"}}]}}}`. A template key is `^[a-z][a-z0-9-]{0,31}$`, `view` is a view name, a field name is `^[a-z][a-z0-9_]{0,31}$`, the types are `text`, `textarea` (plain text), `html` (trusted admin-authored HTML, output with `{{{fields.name}}}`: only admins can edit pages, there is no sanitiser) and `url` (relative path, `http`, `https`, `mailto`). Up to 50 fields. The templates of the active theme come first, then those of the default theme for the keys it does not define (`themes.pageTemplates(theme)`), so a theme without the section, like `dark`, inherits them. The stock theme has `home` and `page`.
+
+Slug changes do not create redirects, and the core sets no Content-Security-Policy: `html` fields are trusted admin-only content.
+
+The `pages` module (a separate repository, installed with `node setup.js add`) stores pages in SQLite and edits them at `/admin/pages`; see its README. The core hooks it uses, open to any module: `app.setHomeHandler(fn)` (`fn(req, res)` returns true if it sent the home page, otherwise the stock one is shown), `app.addFallbackHandler(fn)` (asked for GET and HEAD requests that matched no route and no static file, only on prefixed paths, or on any path with one language; returns true if it answered; a top-level `/:slug` route is deliberately not used because it would also take files of `public/` and redirect unknown unprefixed paths), `app.routePaths()` and `app.adminLinks` (items `{href, key}` with a dictionary key; shown in the admin menu after the built-in links).
+
 ### Language packs
 
 A pack is data only: `pack.json` (`code`, `title`, `version`, optional `core` range) and `messages.json` (one flat `"key": "text"` dictionary for the core and all modules; module keys start with the module name). Nothing from a pack is executed. Limits: 2 MB per file, 20,000 keys, 2,000 characters per text, no control characters, no HTML (translations are plain text), the code is 2-3 Latin letters (`en` is built in, `api` is reserved).

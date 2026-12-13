@@ -38,6 +38,8 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
   const events = new EventEmitter();
   let shuttingDown = false;
   let userLoader = null;
+  let homeHandler = null;
+  const fallbackHandlers = [];
   let active = 0; // requests currently being handled
   let idleWaiters = [];
   let closePromise = null;
@@ -63,6 +65,18 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
     setUserLoader(fn) { userLoader = fn; },
     get userLoader() { return userLoader; },
     onShutdown(fn) { shutdownHooks.push(fn); },
+    /** Takes over the home page: fn(req, res) returns true if it sent the response, otherwise the stock home page is shown. */
+    setHomeHandler(fn) { if (typeof fn !== 'function') throw new TypeError('setHomeHandler: a function is required'); homeHandler = fn; },
+    /**
+     * Pages without a route: fn(req, res) is asked for GET and HEAD requests that matched no route and no static file
+     * (only for prefixed paths, or for all paths when there is one language). Returns true if it sent the response.
+     * Used by the pages module: a top-level /:slug route would also swallow files of public/ and unprefixed paths.
+     */
+    addFallbackHandler(fn) { if (typeof fn !== 'function') throw new TypeError('addFallbackHandler: a function is required'); fallbackHandlers.push(fn); },
+    /** Paths of all registered routes (the pages module refuses slugs that would shadow them). */
+    routePaths: () => router.routes().map((r) => r.path),
+    /** Extra links of the admin menu, added by modules: items { href: '/admin/x', key: 'dictionary.key' }. */
+    adminLinks: [],
     addSitemapProvider(fn) { if (typeof fn !== 'function') throw new TypeError('addSitemapProvider: a function is required'); sitemapProviders.push(fn); },
     t: (lang, key, params) => (i18n ? i18n.t(lang, key, params) : String(key)),
     hashPassword: (p) => hasher.hash(p),
@@ -194,6 +208,7 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
 
   // --- stock home page (replace it in a project) ----------------------------------------------
   router.get('/', async (req, res) => {
+    if (homeHandler && await homeHandler(req, res)) return;
     const user = await app.getUser(req);
     await app.render(req, res, 'home', { title: app.t(req.lang, 'home.title'), user: Boolean(user) });
   }, { public: true });
@@ -241,6 +256,9 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
         // A top-level /:slug route would also intercept static files: we do not do that.
         // Static files only without a language prefix: otherwise a file would get duplicate addresses.
         if (!req.prefixed && (await themes.serveAsset(req, res, req.path) || await serveStatic(req, res, req.path))) return;
+        if ((req.method === 'GET' || req.method === 'HEAD') && !m.allow.length && (req.prefixed || !config.multiLang)) {
+          for (const fn of fallbackHandlers) if (await fn(req, res)) return;
+        }
         if (req.method === 'OPTIONS' && m.allow.length) {
           res.writeHead(204, { Allow: [...m.allow, 'OPTIONS'].join(', ') }); res.end(); return;
         }
