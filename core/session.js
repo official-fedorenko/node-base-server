@@ -67,6 +67,14 @@ export function createSessions({ db, config }) {
       req._user = null;
     },
 
+    /** Active sessions of a user for display: [{createdAt, expiresAt, current}], newest first. Never exposes tokens or hashes. */
+    async listUserSessions(userId, req) {
+      const token = req ? tokenOf(req) : null;
+      const mine = token ? hashToken(token) : null;
+      const rows = await db.sqlite.all('SELECT token_hash, created_at, expires_at FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY created_at DESC', [userId, Date.now()]);
+      return rows.map((r) => ({ createdAt: r.created_at, expiresAt: r.expires_at, current: r.token_hash === mine }));
+    },
+
     /** Closes all sessions of a user (block, deletion, password change). exceptReq keeps the current one. */
     async destroyUserSessions(userId, exceptReq) {
       const keep = exceptReq ? tokenOf(exceptReq) : null;

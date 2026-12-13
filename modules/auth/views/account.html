@@ -1,0 +1,31 @@
+{{layout 'base'}}
+<h1>{{t 'auth.account.title'}}</h1>
+{{#if error}}<p class="error" role="alert">{{error}}</p>{{/if}}
+<dl class="facts">
+<dt>{{t 'auth.field.login'}}</dt><dd>{{account.login}}</dd>
+<dt>{{t 'auth.account.role'}}</dt><dd>{{account.role}}</dd>
+<dt>{{t 'auth.account.registered'}}</dt><dd>{{account.created}}</dd>
+<dt>{{t 'auth.account.last_login'}}</dt><dd>{{account.lastLogin}}</dd>
+</dl>
+<h2>{{t 'auth.account.password_title'}}</h2>
+<form method="post" action="/account/password">
+<label for="current">{{t 'auth.account.current'}}</label>
+<input id="current" type="password" name="current" autocomplete="current-password" required>
+<label for="password">{{t 'auth.account.new'}}</label>
+<input id="password" type="password" name="password" autocomplete="new-password" required>
+<label for="password2">{{t 'auth.field.password2'}}</label>
+<input id="password2" type="password" name="password2" autocomplete="new-password" required>
+<button type="submit">{{t 'auth.account.password_submit'}}</button>
+</form>
+<h2>{{t 'auth.account.sessions_title'}}</h2>
+<table>
+<thead><tr><th>{{t 'auth.account.session_started'}}</th><th>{{t 'auth.account.session_expires'}}</th><th></th></tr></thead>
+<tbody>
+{{#each sessions}}<tr><td>{{created}}</td><td>{{expires}}</td><td>{{#if current}}<strong>{{t 'auth.account.this_device'}}</strong>{{/if}}</td></tr>{{/each}}
+</tbody>
+</table>
+{{#if others}}
+<form method="post" action="/account/sessions">
+<button type="submit" class="secondary">{{t 'auth.account.sessions_revoke'}}</button>
+</form>
+{{/if}}

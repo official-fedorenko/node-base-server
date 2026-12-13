@@ -97,6 +97,7 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
     createSession: (req, res, userId) => sessions.createSession(req, res, userId),
     destroySession: (req, res) => sessions.destroySession(req, res),
     destroyUserSessions: (userId, exceptReq) => sessions.destroyUserSessions(userId, exceptReq),
+    listUserSessions: (userId, req) => sessions.listUserSessions(userId, req),
   };
 
   /**

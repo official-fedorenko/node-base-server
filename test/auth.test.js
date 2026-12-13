@@ -45,7 +45,7 @@ before(async () => {
   // The setup wizard creates the first admin via the auth module hook.
   assert.equal(await main(['--yes'], { root, env, stdin: { isTTY: false }, stdout: cap }), 0, out.join(''));
   const config = loadConfig({ root, env: { ...env, TRUST_PROXY: '1' } });
-  const log = createLogger({ console: false });
+  const log = createLogger({ console: !!process.env.DBG });
   db = await openDatabases(config, log);
   app = createApp({ config, log, db, passwordOptions: { log2N: 10 }, loginLimitOptions: { ipMax: 1000, loginFree: 1000 } });
   await loadModules(app, { dir: config.dirs.modules, coreVersion: JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version });
@@ -186,4 +186,106 @@ test('passwd: password reset closes sessions, unknown login and password from th
   assert.equal((await call('/login', { method: 'POST', form: { login: 'alice', password: 'long-enough-1' }, headers: ip() })).status, 401);
   assert.equal((await call('/login', { method: 'POST', form: { login: 'alice', password: 'brand-new-pass' }, headers: ip() })).status, 303);
   assert.equal(await main(['frobnicate'], { root, env, stdin: { isTTY: false }, stdout: cap }), 2);
+});
+
+/* personal account */
+const mkUser = async (login, password = 'long-enough-1') => {
+  const r = await call('/register', { method: 'POST', form: { login, password }, headers: ip() });
+  assert.equal(r.status, 303);
+  return sid(r);
+};
+const signIn = async (login, password) => sid(await call('/login', { method: 'POST', form: { login, password }, headers: ip() }));
+const cookieOf = (r, name) => (r.headers['set-cookie'] ?? []).find((c) => c.startsWith(`${name}=`))?.split(';')[0];
+
+test('account: guest is redirected to login, user sees summary, noindex, header link', async () => {
+  const g = await call('/account');
+  assert.equal(g.status, 302);
+  assert.equal(g.headers.location, '/login?next=%2Faccount');
+  const c = await mkUser('acc1');
+  const r = await call('/account', { headers: { Cookie: c } });
+  assert.equal(r.status, 200);
+  assert.match(r.text, /My account/);
+  assert.match(r.text, /<dd>acc1<\/dd>/);
+  assert.match(r.text, /<dd>user<\/dd>/);
+  assert.match(r.text, /href="\/account">acc1</, 'header link');
+  assert.match(r.headers['x-robots-tag'], /noindex/);
+  assert.match(r.text, /This device/);
+  assert.doesNotMatch(r.text, /Sign out everywhere else/, 'no other sessions yet');
+  assert.match((await call('/account', { headers: { Cookie: `${c}; lang=ru` } })).text, /Личный кабинет/);
+  await db.sqlite.run("UPDATE users SET blocked = 1 WHERE login = 'acc1'");
+  assert.equal((await call('/account', { headers: { Cookie: c } })).status, 302, 'blocked user is treated as a guest');
+  await db.sqlite.run("DELETE FROM users WHERE login = 'acc1'");
+});
+
+test('account: password change keeps the current session (rotated), kills others, audits, flashes', async () => {
+  const c1 = await mkUser('acc2');
+  const c2 = await signIn('acc2', 'long-enough-1');
+  const post = (form, cookie = c1) => call('/account/password', { method: 'POST', form, headers: { Cookie: cookie } });
+  const ok = await post({ current: 'long-enough-1', password: 'brand-new-pass', password2: 'brand-new-pass' });
+  assert.equal(ok.status, 303);
+  assert.equal(ok.headers.location, '/account');
+  const fresh = cookieOf(ok, 'sid');
+  assert.ok(fresh && fresh !== c1, 'current session is rotated');
+  assert.equal((await call('/account', { headers: { Cookie: c2 } })).status, 302, 'other session is dead');
+  assert.equal((await call('/account', { headers: { Cookie: c1 } })).status, 302, 'old token is dead');
+  const page = await call('/account', { headers: { Cookie: `${fresh}; ${cookieOf(ok, 'flash')}` } });
+  assert.equal(page.status, 200);
+  assert.match(page.text, /Password changed/);
+  assert.ok(!(await signIn('acc2', 'long-enough-1')));
+  assert.ok(await signIn('acc2', 'brand-new-pass'));
+  assert.ok(await db.sqlite.get("SELECT 1 FROM audit_log WHERE action = 'auth.password_change'"));
+});
+
+test('account: password change errors stay in the form', async () => {
+  const c = await mkUser('acc3');
+  const post = (form) => call('/account/password', { method: 'POST', form, headers: { Cookie: c } });
+  const hash = async () => (await db.sqlite.get("SELECT password_hash FROM users WHERE login = 'acc3'")).password_hash;
+  const before = await hash();
+  const cases = [
+    [{ current: 'wrong-pass-1', password: 'brand-new-pass', password2: 'brand-new-pass' }, 401, /current password is wrong/],
+    [{ current: 'long-enough-1', password: 'brand-new-pass', password2: 'other-new-pass' }, 422, /do not match/],
+    [{ current: 'long-enough-1', password: 'short', password2: 'short' }, 422, /at least 8/],
+    [{ current: 'long-enough-1', password: 'long-enough-1', password2: 'long-enough-1' }, 422, /must differ/],
+    [{ password: 'brand-new-pass', password2: 'brand-new-pass' }, 401, /current password is wrong/],
+  ];
+  for (const [form, status, re] of cases) {
+    const r = await post(form);
+    assert.equal(r.status, status, JSON.stringify(form));
+    assert.match(r.text, re);
+    assert.match(r.text, /<form method="post" action="\/account\/password">/);
+  }
+  assert.equal(await hash(), before);
+});
+
+test('account: wrong current password is throttled per user after 5 failures', async () => {
+  const c = await mkUser('acc4');
+  const bad = () => call('/account/password', { method: 'POST', form: { current: 'nope-nope-1', password: 'brand-new-pass', password2: 'brand-new-pass' }, headers: { Cookie: c } });
+  for (let i = 0; i < 5; i++) assert.equal((await bad()).status, 401);
+  const t = await bad();
+  assert.equal(t.status, 429);
+  assert.ok(Number(t.headers['retry-after']) > 0);
+  const right = await call('/account/password', { method: 'POST', form: { current: 'long-enough-1', password: 'brand-new-pass', password2: 'brand-new-pass' }, headers: { Cookie: c } });
+  assert.equal(right.status, 429, 'even the right password waits');
+  assert.ok(await signIn('acc4', 'long-enough-1'), 'login is not affected');
+});
+
+test('account: CSRF, sessions list and sign out elsewhere', async () => {
+  const c1 = await mkUser('acc5');
+  const noOrigin = { Cookie: c1, 'Sec-Fetch-Site': '' };
+  assert.equal((await call('/account/password', { method: 'POST', form: { current: 'x' }, headers: noOrigin })).status, 403);
+  assert.equal((await call('/account/sessions', { method: 'POST', form: {}, headers: noOrigin })).status, 403);
+  assert.equal((await call('/account/sessions', { method: 'POST', form: {} })).status, 401, 'guest');
+  const c2 = await signIn('acc5', 'long-enough-1');
+  const page = await call('/account', { headers: { Cookie: c1 } });
+  assert.equal((page.text.match(/<tr><td>/g) ?? []).length, 2);
+  assert.equal((page.text.match(/This device/g) ?? []).length, 1);
+  assert.match(page.text, /Sign out everywhere else/);
+  assert.doesNotMatch(page.text, /[A-Za-z0-9_-]{43}/, 'no tokens or hashes');
+  const r = await call('/account/sessions', { method: 'POST', form: {}, headers: { Cookie: c1 } });
+  assert.equal(r.status, 303);
+  assert.equal((await call('/account', { headers: { Cookie: c2 } })).status, 302);
+  const after = await call('/account', { headers: { Cookie: `${c1}; ${cookieOf(r, 'flash')}` } });
+  assert.equal(after.status, 200);
+  assert.match(after.text, /Signed out on all other devices/);
+  assert.ok(await db.sqlite.get("SELECT 1 FROM audit_log WHERE action = 'auth.sessions_revoke'"));
 });

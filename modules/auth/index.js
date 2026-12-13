@@ -4,8 +4,16 @@ import { normalizeLogin, passwordProblem, safeNext } from './lib.js';
 
 const wantsJson = (req) => String(req.headers['content-type'] ?? '').startsWith('application/json') || String(req.headers.accept ?? '').startsWith('application/json');
 
+const fmt = (ms) => (ms ? new Date(ms).toISOString().slice(0, 16).replace('T', ' ') : '');
+// Failed "current password" checks on /account/password: per user, in memory (reset on restart). After MAX_FAILS
+// failures within the window the form answers 429 until the window ends. Only the password change is blocked, never the login.
+const FAIL_WINDOW_MS = 15 * 60_000;
+const MAX_FAILS = 5;
+
 export default async function register(app) {
   const { db, router } = app;
+  const fails = new Map(); // userId -> { n, at }
+  const failState = (id) => { const f = fails.get(id); if (f && Date.now() - f.at > FAIL_WINDOW_MS) { fails.delete(id); return null; } return f ?? null; };
 
   async function registrationOpen() {
     const row = await db.sqlite.get("SELECT value FROM settings WHERE key = 'auth.registration'");
@@ -82,4 +90,52 @@ export default async function register(app) {
     await app.audit({ userId: id, action: 'auth.register', req });
     return done(req, res, '/');
   }, { lang: false, loginLimit: true });
+
+  // --- personal account ---------------------------------------------------------------------
+  async function accountPage(req, res, extra = {}, status = 200) {
+    const u = await db.sqlite.get('SELECT login, role, created_at, last_login_at FROM users WHERE id = ?', [req.user.id]);
+    const sessions = (await app.listUserSessions(req.user.id, req)).map((s) => ({ created: fmt(s.createdAt), expires: fmt(s.expiresAt), current: s.current }));
+    const summary = { login: u.login, role: u.role, created: fmt(u.created_at), lastLogin: fmt(u.last_login_at) || '-' };
+    return app.render(req, res, 'account', { title: app.t(req.lang, 'auth.account.title'), description: app.t(req.lang, 'auth.account.description'), account: summary, sessions, others: sessions.some((s) => !s.current), ...extra }, { status });
+  }
+  const accountFail = async (req, res, code, status) => {
+    const message = app.t(req.lang, `auth.error.${code}`);
+    return accountPage(req, res, { error: message }, status);
+  };
+
+  router.get('/account', (req, res) => accountPage(req, res), { private: true, lang: false });
+
+  router.post('/account/password', async (req, res) => {
+    const { current, password, password2 } = req.body ?? {};
+    const f = failState(req.user.id);
+    if (f && f.n >= MAX_FAILS) {
+      res.setHeader('Retry-After', String(Math.max(1, Math.ceil((FAIL_WINDOW_MS - (Date.now() - f.at)) / 1000))));
+      return accountFail(req, res, 'account_throttled', 429);
+    }
+    const row = await db.sqlite.get('SELECT password_hash FROM users WHERE id = ?', [req.user.id]);
+    if (typeof current !== 'string' || !row || !(await app.verifyPassword(current, row.password_hash))) {
+      const e = failState(req.user.id) ?? { n: 0, at: 0 };
+      fails.set(req.user.id, { n: e.n + 1, at: Date.now() });
+      return accountFail(req, res, 'account_current', 401);
+    }
+    const problem = passwordProblem(password);
+    if (problem) return accountFail(req, res, `password_${problem}`, 422);
+    if (password2 !== password) return accountFail(req, res, 'password_mismatch', 422);
+    if (password === current) return accountFail(req, res, 'account_same', 422);
+    fails.delete(req.user.id);
+    await db.sqlite.run('UPDATE users SET password_hash = ? WHERE id = ?', [await app.hashPassword(password), req.user.id]);
+    // Other sessions die first (the current one is kept), then the current one gets a fresh token.
+    await app.destroyUserSessions(req.user.id, req);
+    await app.createSession(req, res, req.user.id);
+    await app.audit({ userId: req.user.id, action: 'auth.password_change', req });
+    res.flash('ok', 'auth.account.password_changed');
+    return res.redirect('/account', 303);
+  }, { private: true, lang: false });
+
+  router.post('/account/sessions', async (req, res) => {
+    await app.destroyUserSessions(req.user.id, req);
+    await app.audit({ userId: req.user.id, action: 'auth.sessions_revoke', req });
+    res.flash('ok', 'auth.account.sessions_revoked');
+    return res.redirect('/account', 303);
+  }, { private: true, lang: false });
 }

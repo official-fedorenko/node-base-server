@@ -105,6 +105,12 @@ A module has access to the following in `app`: `router`, `db` (`db.sqlite`, `db.
 - **Administrator:** created only through `setup.js`; a lost password is reset with `node setup.js passwd <login>`.
 - **Deliberately left as is:** `OPTIONS` on a private path responds with an `Allow` header; the session cookie has no `__Host-` prefix (in development the site is served over http); with open registration the "login is taken" response allows checking whether logins are taken, which the limit restrains.
 
+### Personal account
+
+Any signed-in user has `/account` (no language prefix, noindex, site theme). It shows login, role, registration date and last sign-in; a change-password form (`POST /account/password`); and the list of active sessions (start and expiry, "This device" marked, no tokens) with "Sign out everywhere else" (`POST /account/sessions`). The site header shows the login as a link to it.
+
+Security notes: the current password is verified; after 5 wrong attempts per user within 15 minutes the form answers 429 with `Retry-After` (in memory; sign-in is not affected, since the global login limiter keys on a login name that this form does not have). The new password follows the registration rules and must differ from the old one. On success every other session of the user is closed, the current one gets a new token, the action is written to the audit log (`auth.password_change`, `auth.sessions_revoke`) and a toast is shown after the redirect. Out of scope: e-mail, 2FA, account deletion, avatars.
+
 ## Templates and language
 
 Pages are rendered by `app.render(req, res, 'name', data)`; templates are in the project's `views/`, then in the modules' `views/`, layouts in `layouts/`, partials in `partials/`. Syntax: `{{x}}` (escaped), `{{{raw}}}`, `{{json x}}`, `{{#if}}`, `{{#unless}}`, `{{#each}}`, `{{> partial}}`, `{{layout 'base'}}`, `{{@content}}`, `{{head}}`, `{{t 'key' param=value}}`. Substitutions in `<script>`, `<style>`, `on*=`, `style=` and `srcdoc` are forbidden, except `{{json}}`; links (`href`, `src`) are checked against a whitelist of schemes. A literal `{{` in text cannot be written yet, and `tel:` in links is not allowed: both items are deferred.

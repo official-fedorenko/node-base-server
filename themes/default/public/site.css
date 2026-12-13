@@ -128,3 +128,8 @@ button.link { font: inherit; font-weight: 550; line-height: inherit; }
 .modes button { margin: 0; padding: .1rem .6rem; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-size: .75rem; font-weight: 650; line-height: 1.6; }
 .modes button:hover { color: var(--fg); filter: none; }
 .modes button[aria-current] { background: var(--card); color: var(--fg); box-shadow: var(--shadow); }
+
+/* account page */
+main > dl.facts { max-width: var(--narrow); margin: 0 auto 1rem; padding: 0 1.25rem; display: grid; grid-template-columns: max-content 1fr; gap: .4rem 1.25rem; }
+.facts dt { color: var(--muted); font-weight: 600; }
+.facts dd { margin: 0; }
