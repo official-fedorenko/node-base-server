@@ -4,8 +4,8 @@ import { registerLanguages } from './languages.js';
 import { registerThemes } from './themes.js';
 
 const PAGE = 50;
-const MESSAGES = new Set(['ok', 'self', 'last_admin', 'not_found', 'bad_role', 'protected', 'module_dep', 'lang_installed', 'lang_removed', 'lang_bad_source', 'lang_failed', 'lang_busy', 'theme_set', 'theme_bad']);
-const OK_MESSAGES = new Set(['ok', 'lang_installed', 'lang_removed', 'theme_set']);
+const MESSAGES = new Set(['ok', 'self', 'last_admin', 'not_found', 'bad_role', 'protected', 'module_dep', 'lang_installed', 'lang_removed', 'lang_bad_source', 'lang_failed', 'lang_busy', 'theme_set', 'theme_bad', 'theme_installed', 'theme_removed', 'theme_bad_source', 'theme_failed', 'theme_busy']);
+const OK_MESSAGES = new Set(['ok', 'lang_installed', 'lang_removed', 'theme_set', 'theme_installed', 'theme_removed']);
 const NAME_RE = /^[a-z][a-z0-9-]*$/;
 const fmt = (ms) => (ms ? new Date(ms).toISOString().slice(0, 16).replace('T', ' ') : '');
 const pageNumber = (q) => { const n = Number(q); return Number.isSafeInteger(n) && n >= 1 && n <= 100000 ? n : 1; };

@@ -146,7 +146,7 @@ async function writeLangLock(root, lock) {
 
 // Installs and removals run one at a time (the lock file is read-modify-written, folders are swapped by rename).
 let chain = Promise.resolve();
-const exclusive = (fn) => {
+export const exclusive = (fn) => {
   const run = chain.then(fn, fn);
   chain = run.then(() => {}, () => {});
   return run;

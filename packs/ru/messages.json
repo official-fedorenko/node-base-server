@@ -198,5 +198,16 @@
   "pages.msg.menu_title_long": "Название в меню слишком длинное (не более 60 символов).",
   "site.mode.light": "Светлая",
   "site.mode.dark": "Тёмная",
-  "site.mode.auto": "Авто"
+  "site.mode.auto": "Авто",
+  "admin.themes.installed": "Установленные темы",
+  "admin.themes.shipped": "встроенная",
+  "admin.themes.local": "локальная папка",
+  "admin.themes.install": "Установить тему",
+  "admin.themes.install_warning": "Тема управляет HTML всех страниц. Устанавливайте темы только из источника, которому доверяете.",
+  "admin.themes.install_hint": "Укажите адрес публичного репозитория GitHub, в корне которого лежит тема, при желании с тегом: https://github.com/owner/repository@v1.0.0. Тема с тем же именем заменяется. После установки выберите её кнопкой «Выбрать».",
+  "admin.msg.theme_installed": "Тема установлена. Её можно выбрать.",
+  "admin.msg.theme_removed": "Тема удалена.",
+  "admin.msg.theme_bad_source": "Укажите адрес вида https://github.com/owner/repository.",
+  "admin.msg.theme_failed": "Тема не установлена или не удалена.",
+  "admin.msg.theme_busy": "Идёт другая установка, повторите чуть позже."
 }

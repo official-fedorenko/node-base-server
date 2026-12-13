@@ -198,5 +198,16 @@
   "pages.msg.menu_title_long": "Pavadinimas meniu per ilgas (daugiausia 60 simbolių).",
   "site.mode.light": "Šviesi",
   "site.mode.dark": "Tamsi",
-  "site.mode.auto": "Auto"
+  "site.mode.auto": "Auto",
+  "admin.themes.installed": "Įdiegtos temos",
+  "admin.themes.shipped": "įtraukta",
+  "admin.themes.local": "vietinis aplankas",
+  "admin.themes.install": "Įdiegti temą",
+  "admin.themes.install_warning": "Tema valdo visų puslapių HTML. Diekite temas tik iš patikimo šaltinio.",
+  "admin.themes.install_hint": "Įveskite viešos GitHub saugyklos, kurios šaknyje yra tema, adresą, pasirinktinai su žyma: https://github.com/owner/repository@v1.0.0. Tos pačios pavadinimo tema pakeičiama. Įdiegę pasirinkite ją mygtuku „Naudoti“.",
+  "admin.msg.theme_installed": "Tema įdiegta. Dabar galite ją pasirinkti.",
+  "admin.msg.theme_removed": "Tema pašalinta.",
+  "admin.msg.theme_bad_source": "Naudokite adresą, pvz., https://github.com/owner/repository.",
+  "admin.msg.theme_failed": "Tema neįdiegta arba nepašalinta.",
+  "admin.msg.theme_busy": "Vyksta kitas diegimas, pabandykite po akimirkos."
 }

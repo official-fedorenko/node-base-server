@@ -284,3 +284,112 @@ test('links added by modules (app.adminLinks) appear in the admin menu', async (
     assert.match((await call('/admin', { headers: { Cookie: admin } })).text, /href="\/admin\/extra"/);
   } finally { app.adminLinks.pop(); }
 });
+
+test('themes from GitHub: install, update, select, remove, busy, failures as a toast, admin only, CSRF', async () => {
+  const admin = await freshAdmin();
+  const user = await plainUser();
+  const URL = 'https://github.com/someone/theme-dusk';
+  const files = {
+    'theme.json': JSON.stringify({ name: 'dusk', title: 'Dusk', version: '1.0.0', kind: ['site', 'admin'] }),
+    'views/partials/note.html': '<i>{{t "x"}}</i>',
+    'public/site.css': 'body { color: #111; }',
+    'public/admin.css': 'body { color: #222; }',
+  };
+  let gate = null;
+  let started;
+  const git = {
+    lsRemoteTags: async () => [{ name: 'v1.0.0', sha: 'a'.repeat(40) }],
+    clone: async (url, ref, dir) => {
+      started?.();
+      if (gate) await gate;
+      for (const [rel, body] of Object.entries(git.files)) {
+        mkdirSync(dirname(join(dir, rel)), { recursive: true });
+        writeFileSync(join(dir, rel), body);
+      }
+      return 'd'.repeat(40);
+    },
+    files,
+  };
+  app.themeInstallDeps = { git };
+  try {
+    assert.equal((await post('/admin/themes/install', user, { source: URL })).status, 403);
+    assert.equal((await post('/admin/themes/dusk/remove', user)).status, 403);
+    assert.equal((await call('/admin/themes/install', { method: 'POST', form: { source: URL }, headers: { Cookie: admin, 'Sec-Fetch-Site': 'cross-site' } })).status, 403, 'CSRF');
+    assert.ok(!existsSync(join(root, 'themes', 'dusk')));
+
+    const page = await call('/admin/themes', { headers: { Cookie: admin } });
+    assert.match(page.text, /Install a theme/);
+    assert.match(page.text, /controls the HTML of every page/);
+    assert.match(page.text, /name="source"/);
+    assert.match(page.text, /Installed themes/);
+    assert.ok(!/themes\/default\/remove|themes\/dusk\/remove/.test(page.text), 'no Remove button for default or for a theme that is not installed');
+
+    const ok = await post('/admin/themes/install', admin, { source: URL });
+    assert.equal(withMsg(ok), '/admin/themes?msg=theme_installed');
+    assert.ok(existsSync(join(root, 'themes', 'dusk', 'theme.json')));
+    assert.equal(JSON.parse(readFileSync(join(root, 'themes.lock'), 'utf8')).themes.dusk.sha, 'd'.repeat(40));
+    const after = await call('/admin/themes', { headers: { Cookie: `${admin}; ${flashCookie(ok)}` } });
+    assert.match(after.text, /Theme installed/);
+    assert.match(after.text, /Dusk \(dusk\)/, 'listed at once, no restart');
+    assert.match(after.text, /someone\/theme-dusk@v1\.0\.0/, 'the source is shown');
+    assert.match(after.text, /shipped/);
+    assert.match(after.text, /action="\/admin\/themes\/dusk\/remove"/);
+
+    // an update of the same theme
+    files['theme.json'] = JSON.stringify({ name: 'dusk', title: 'Dusk', version: '1.1.0', kind: ['site', 'admin'] });
+    assert.equal(withMsg(await post('/admin/themes/install', admin, { source: URL })), '/admin/themes?msg=theme_installed');
+    assert.match((await call('/admin/themes', { headers: { Cookie: admin } })).text, /1\.1\.0/);
+
+    // select it: the site changes at once, and it cannot be removed while selected
+    assert.equal(withMsg(await post('/admin/themes/use', admin, { area: 'site', name: 'dusk' })), '/admin/themes?msg=theme_set');
+    assert.match((await call('/login')).text, /\/themes\/dusk\/site\.css/);
+    assert.ok(!/action="\/admin\/themes\/dusk\/remove"/.test((await call('/admin/themes', { headers: { Cookie: admin } })).text), 'no Remove button while in use');
+    const refused = await post('/admin/themes/dusk/remove', admin);
+    assert.equal(withMsg(refused), '/admin/themes?msg=theme_failed');
+    assert.match((await call('/admin/themes', { headers: { Cookie: admin } })).text, /is selected; select another theme first/);
+    assert.ok(existsSync(join(root, 'themes', 'dusk')));
+    await post('/admin/themes/use', admin, { area: 'site', name: 'default' });
+
+    // failures: the reason is shown once as a toast, the old theme stays
+    files['public/evil.js'] = 'alert(1)';
+    assert.equal(withMsg(await post('/admin/themes/install', admin, { source: URL })), '/admin/themes?msg=theme_failed');
+    assert.match((await call('/admin/themes', { headers: { Cookie: admin } })).text, /public\/evil\.js: the file type/);
+    assert.ok(!/public\/evil\.js/.test((await call('/admin/themes', { headers: { Cookie: admin } })).text), 'shown once');
+    assert.match(readFileSync(join(root, 'themes', 'dusk', 'theme.json'), 'utf8'), /1\.1\.0/);
+    delete files['public/evil.js'];
+    for (const source of ['', 'file:///etc/passwd', 'http://github.com/a/b', 'x'.repeat(300)]) {
+      assert.equal(withMsg(await post('/admin/themes/install', admin, { source })), '/admin/themes?msg=theme_bad_source', source);
+    }
+    assert.equal(withMsg(await post('/admin/themes/install', admin, { source: 'https://github.com/only-owner' })), '/admin/themes?msg=theme_failed');
+    assert.match((await call('/admin/themes', { headers: { Cookie: admin } })).text, /Module address/);
+    assert.equal(withMsg(await post('/admin/themes/..%2f..%2fx/remove', admin)), '/admin/themes?msg=theme_bad_source');
+    assert.equal(withMsg(await post('/admin/themes/default/remove', admin)), '/admin/themes?msg=theme_failed');
+    assert.match((await call('/admin/themes', { headers: { Cookie: admin } })).text, /cannot be removed/);
+    assert.equal(withMsg(await post('/admin/themes/night/remove', admin)), '/admin/themes?msg=theme_failed', 'a hand-made theme is not removed');
+    assert.ok(existsSync(join(root, 'themes', 'night')) && existsSync(join(root, 'themes', 'default', 'theme.json')));
+
+    // one installation at a time
+    let release;
+    gate = new Promise((r) => { release = r; });
+    const begun = new Promise((r) => { started = r; });
+    const first = post('/admin/themes/install', admin, { source: URL });
+    await begun;
+    assert.equal(withMsg(await post('/admin/themes/install', admin, { source: URL })), '/admin/themes?msg=theme_busy');
+    release();
+    gate = null;
+    assert.equal(withMsg(await first), '/admin/themes?msg=theme_installed');
+    started = undefined;
+
+    // removal
+    assert.equal(withMsg(await post('/admin/themes/dusk/remove', admin)), '/admin/themes?msg=theme_removed');
+    assert.ok(!existsSync(join(root, 'themes', 'dusk')));
+    assert.deepEqual(JSON.parse(readFileSync(join(root, 'themes.lock'), 'utf8')).themes, {});
+    assert.ok(!/Dusk \(dusk\)/.test((await call('/admin/themes', { headers: { Cookie: admin } })).text));
+    const log = await db.sqlite.all("SELECT action, target FROM audit_log WHERE action LIKE 'themes.%' ORDER BY id");
+    assert.deepEqual(log.map((l) => `${l.action}:${l.target}`), ['themes.install:dusk', 'themes.install:dusk', 'themes.install:dusk', 'themes.remove:dusk']);
+  } finally {
+    delete app.themeInstallDeps;
+    rmSync(join(root, 'themes', 'dusk'), { recursive: true, force: true });
+    app.themes.rescan();
+  }
+});

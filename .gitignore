@@ -20,3 +20,7 @@ Thumbs.db
 modules/*
 !modules/auth/
 !modules/admin/
+
+# Installed themes are third-party and not part of the repository (list and commits are in themes.lock).
+themes/*
+!themes/default/

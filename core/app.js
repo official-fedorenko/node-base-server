@@ -104,6 +104,8 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
    * No session, no loader, user not found or blocked: null.
    */
   app.themes = themes;
+  const rescanThemes = themes.rescan;
+  themes.rescan = () => { rescanThemes(); views.clear(); }; // a theme changed on disk: drop cached templates too
 
   app.getUser = (req) => {
     if (req._user !== undefined) return Promise.resolve(req._user);

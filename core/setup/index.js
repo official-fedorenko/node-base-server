@@ -35,7 +35,8 @@ Module and backup commands:
   remove <name> [--purge] remove a module (data is kept; --purge deletes it after a separate confirmation)
   list                   list modules and their state
   backup                 copy SQLite to data/backup/ (the last BACKUP_KEEP are kept)
-  lang list | install <code or GitHub address> | remove <code>   language packs (data only; active after a restart)`;
+  lang list | install <code or GitHub address> | remove <code>   language packs (data only; active after a restart)
+  theme list | install <GitHub address> | remove <name>          themes (templates and styles only; selected in the admin)`;
 
 const OPTIONS = {
   port: { type: 'string' },

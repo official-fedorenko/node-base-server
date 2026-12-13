@@ -8,6 +8,7 @@ import { runMigrations } from '../db/migrate.js';
 import { readLock, writeLock, parseSource } from './lock.js';
 import { git as realGit, npm as realNpm } from './git.js';
 import { backupSqlite } from './backup.js';
+import { installFromGithub as installThemeFromGithub, removeTheme, restoreFromLock as restoreThemes, listInstalled as listThemes, ThemeInstallError } from '../themes-install.js';
 import { installBundled, installFromGithub, removePack, restoreFromLock, listInstalled, listBundled, LangPackError } from '../langs.js';
 
 const TEMPLATE_MODULES = new Set(['auth', 'admin']);
@@ -213,6 +214,12 @@ export async function cmdInstall(ctx) {
   } catch (err) {
     throw new CommandError(`Language packs (langs.lock): ${err.message}`);
   }
+  try {
+    const themes = await restoreThemes(config, { coreVersion: ctx.coreVersion, deps: { git: depsOf(ctx).git } });
+    if (themes.length) out(`Themes installed from themes.lock: ${themes.join(', ')}.`);
+  } catch (err) {
+    throw new CommandError(`Themes (themes.lock): ${err.message}`);
+  }
   return 0;
 }
 
@@ -250,6 +257,50 @@ export async function cmdLang(ctx, args) {
     throw err;
   }
   throw new CommandError(LANG_HELP);
+}
+
+// --- theme -----------------------------------------------------------------------------------
+const THEME_HELP = 'Usage: node setup.js theme list | install <https://github.com/owner/repository[@tag]> | remove <name>';
+
+/** Themes: templates and styles only, no code (see core/themes-install.js). Selecting a theme is done in the admin. */
+export async function cmdTheme(ctx, args) {
+  const { out, config } = ctx;
+  const [sub, arg] = args;
+  try {
+    if (sub === 'list') {
+      const selected = await selectedThemes(ctx);
+      for (const t of await listThemes(config)) {
+        const src = t.source.type === 'github' ? `${t.source.url}${t.source.tag ? `@${t.source.tag}` : ''}` : t.source.type;
+        const used = Object.entries(selected).filter(([, n]) => n === t.name).map(([a]) => a);
+        out(`  ${t.name}  ${t.title}  ${t.version}  ${src}${used.length ? `  (in use: ${used.join(', ')})` : ''}`);
+      }
+      return 0;
+    }
+    if (sub === 'install' && arg) {
+      out('WARNING: a theme controls the HTML of every page. Install themes only from sources you trust.');
+      const res = await installThemeFromGithub(config, arg, { coreVersion: ctx.coreVersion, deps: { git: depsOf(ctx).git } });
+      out(`Theme "${res.name}" (${res.title}) ${res.version} installed. Select it in the admin panel (/admin/themes).`);
+      return 0;
+    }
+    if (sub === 'remove' && arg) {
+      await removeTheme(config, arg, { inUse: Object.values(await selectedThemes(ctx)) });
+      out(`Theme "${arg}" removed.`);
+      return 0;
+    }
+  } catch (err) {
+    if (err instanceof ThemeInstallError || /Module address|Tag:/.test(err.message)) throw new CommandError(err.message);
+    throw err;
+  }
+  throw new CommandError(THEME_HELP);
+}
+
+/** The themes chosen for the site and the admin: { site, admin } (unset slots are the default theme). */
+async function selectedThemes(ctx) {
+  const out = { site: 'default', admin: 'default' };
+  try {
+    for (const row of await ctx.db.sqlite.all("SELECT key, value FROM settings WHERE key IN ('theme.site', 'theme.admin')")) out[row.key.slice(6)] = row.value;
+  } catch { /* no settings table yet */ }
+  return out;
 }
 
 // --- update ----------------------------------------------------------------------------------
@@ -380,4 +431,4 @@ async function exists(p) {
   try { await stat(p); return true; } catch (e) { if (e.code === 'ENOENT') return false; throw e; }
 }
 
-export const COMMANDS = { add: cmdAdd, install: cmdInstall, update: cmdUpdate, remove: cmdRemove, list: cmdList, backup: cmdBackup, lang: cmdLang };
+export const COMMANDS = { add: cmdAdd, install: cmdInstall, update: cmdUpdate, remove: cmdRemove, list: cmdList, backup: cmdBackup, lang: cmdLang, theme: cmdTheme };

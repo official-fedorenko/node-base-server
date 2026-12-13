@@ -65,5 +65,16 @@
   "admin.themes.active": "active",
   "admin.themes.use": "Use",
   "admin.msg.theme_set": "Theme selected.",
-  "admin.msg.theme_bad": "This theme cannot be selected."
+  "admin.msg.theme_bad": "This theme cannot be selected.",
+  "admin.themes.installed": "Installed themes",
+  "admin.themes.shipped": "shipped",
+  "admin.themes.local": "local folder",
+  "admin.themes.install": "Install a theme",
+  "admin.themes.install_warning": "A theme controls the HTML of every page. Install themes only from a source you trust.",
+  "admin.themes.install_hint": "Enter the address of a public GitHub repository with the theme at its root, optionally with a tag: https://github.com/owner/repository@v1.0.0. A theme with the same name is replaced. Select it with the Use button after it is installed.",
+  "admin.msg.theme_installed": "Theme installed. You can select it now.",
+  "admin.msg.theme_removed": "Theme removed.",
+  "admin.msg.theme_bad_source": "Use an address like https://github.com/owner/repository.",
+  "admin.msg.theme_failed": "The theme was not installed or removed.",
+  "admin.msg.theme_busy": "Another installation is in progress, try again in a moment."
 }

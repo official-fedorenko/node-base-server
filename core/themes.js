@@ -7,11 +7,12 @@ import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { createStatic } from './static.js';
 import { isViewName } from './views.js';
+import { validateRange } from './semver.js';
 
 export const DEFAULT_THEME = 'default';
 export const AREAS = ['site', 'admin'];
 export const MODES = ['light', 'dark']; // the colour modes a theme may offer; the visitor's choice is the cookie "mode" (light, dark or auto)
-const NAME_RE = /^[a-z][a-z0-9-]{0,31}$/;
+export const NAME_RE = /^[a-z][a-z0-9-]{0,31}$/;
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
 const CSS_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,60}\.css$/;
 
@@ -56,7 +57,7 @@ function readPages(raw) {
 }
 
 /** Reads and checks one theme.json; returns the theme or throws an Error with the reason. */
-function readTheme(root, name) {
+export function readTheme(root, name) {
   const dir = join(root, name);
   let raw;
   try { raw = JSON.parse(readFileSync(join(dir, 'theme.json'), 'utf8').replace(/^\uFEFF/, '')); } catch { throw new Error('theme.json is missing or is not valid JSON'); }
@@ -82,7 +83,14 @@ function readTheme(root, name) {
     if (!Array.isArray(raw.modes) || raw.modes.length > 2 || !raw.modes.every((m) => MODES.includes(m)) || new Set(raw.modes).size !== raw.modes.length) throw new Error('modes must be a list of "light" and "dark"');
     modes = raw.modes;
   }
-  return { name, styles, modes, pages: readPages(raw.pages), title: raw.title.trim(), version: raw.version, kinds: [...new Set(kinds)], dir, viewsDir: join(dir, 'views'), publicDir: join(dir, 'public') };
+  // Optional range of core versions the theme was made for (checked when it is installed from GitHub).
+  let core = null;
+  if (raw.core !== undefined) {
+    if (typeof raw.core !== 'string' || raw.core.length > 64) throw new Error('core must be a version range string');
+    try { validateRange(raw.core); } catch { throw new Error('core is not a valid version range'); }
+    core = raw.core;
+  }
+  return { name, core, styles, modes, pages: readPages(raw.pages), title: raw.title.trim(), version: raw.version, kinds: [...new Set(kinds)], dir, viewsDir: join(dir, 'views'), publicDir: join(dir, 'public') };
 }
 
 /** Scans the themes folder. Broken themes are reported through log and skipped. */
