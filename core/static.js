@@ -54,6 +54,14 @@ export function segmentsAllowed(segments) {
   return segments.every((seg) => seg && !seg.startsWith('.') && !/[. ]$/.test(seg) && !RESERVED.test(seg));
 }
 
+/** If-None-Match: "*", or a comma-separated list of tags; the W/ prefix is ignored (weak comparison). */
+export function etagMatches(header, etag) {
+  if (typeof header !== 'string') return false;
+  if (header.trim() === '*') return true;
+  const bare = (t) => t.trim().replace(/^W\//, '');
+  return header.split(',').some((t) => bare(t) === bare(etag));
+}
+
 /**
  * Returns a handler (req, res, pathname) => Promise<boolean>: true if the response was sent
  * (a file or 304), false if it is not a static file (the server will answer 404). GET and HEAD only.
@@ -86,8 +94,8 @@ export function createStatic(publicDir, { cache = false } = {}) {
       };
       // An SVG opened directly runs in the site's origin: sandbox it, so any script inside it is inert (<img> use is unaffected).
       if (extname(file).toLowerCase() === '.svg') headers['Content-Security-Policy'] = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:";
-      // Conditional requests are simplified: a single tag is compared as a whole, If-Modified-Since is ignored.
-      if (req.headers['if-none-match'] === etag) {
+      // Conditional requests: If-None-Match may be a list or *, compared weakly; If-Modified-Since is ignored.
+      if (etagMatches(req.headers['if-none-match'], etag)) {
         res.writeHead(304, { ETag: etag, 'Cache-Control': cacheControl });
         res.end();
         return true;

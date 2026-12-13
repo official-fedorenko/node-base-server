@@ -56,6 +56,13 @@ test('an SVG is served sandboxed, other files carry no CSP', async () => {
   assert.equal((await get('/css/a.css')).headers['content-security-policy'], undefined);
 });
 
+test('If-None-Match: a list, "*" and the weak prefix are understood', async () => {
+  const etag = (await get('/css/a.css')).headers.etag;
+  const bare = etag.replace(/^W\//, '');
+  for (const h of [`"zzz", ${etag}`, '*', bare, `W/"zzz",${bare}`]) assert.equal((await get('/css/a.css', { headers: { 'If-None-Match': h } })).status, 304, h);
+  assert.equal((await get('/css/a.css', { headers: { 'If-None-Match': '"zzz", W/"yyy"' } })).status, 200);
+});
+
 test('serves a file with the right type and headers', async () => {
   const r = await get('/css/a.css');
   assert.equal(r.status, 200);
