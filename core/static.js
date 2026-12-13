@@ -84,6 +84,8 @@ export function createStatic(publicDir, { cache = false } = {}) {
         'Cache-Control': cacheControl,
         'X-Content-Type-Options': 'nosniff',
       };
+      // An SVG opened directly runs in the site's origin: sandbox it, so any script inside it is inert (<img> use is unaffected).
+      if (extname(file).toLowerCase() === '.svg') headers['Content-Security-Policy'] = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:";
       // Conditional requests are simplified: a single tag is compared as a whole, If-Modified-Since is ignored.
       if (req.headers['if-none-match'] === etag) {
         res.writeHead(304, { ETag: etag, 'Cache-Control': cacheControl });

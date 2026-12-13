@@ -51,6 +51,9 @@ test('/health and security headers', async () => {
   assert.equal(r.json.status, 'ok');
   assert.equal(r.headers['x-content-type-options'], 'nosniff');
   assert.equal(r.headers['x-robots-tag'], 'noindex');
+  const csp = r.headers['content-security-policy'];
+  for (const d of ["object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'self'"]) assert.ok(csp.includes(d), d);
+  assert.ok(!/script-src|default-src/.test(csp), 'the baseline does not restrict scripts or styles');
 });
 
 test('path and query parameters, 404, 405 with Allow, HEAD', async () => {

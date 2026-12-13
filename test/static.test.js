@@ -14,6 +14,7 @@ before(async () => {
   const pub = join(base, 'public');
   mkdirSync(join(pub, 'css'), { recursive: true });
   writeFileSync(join(pub, 'css', 'a.css'), 'body{}');
+  writeFileSync(join(pub, 'css', 'a.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
   writeFileSync(join(pub, 'a.unknownext'), 'x');
   writeFileSync(join(pub, '.env'), 'SECRET=1');
   writeFileSync(join(base, 'secret.txt'), 'outside');
@@ -48,6 +49,11 @@ const get = (path, { method = 'GET', headers } = {}) => new Promise((resolve, re
     res.on('data', (c) => { body += c; });
     res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }));
   }).on('error', reject).end();
+});
+
+test('an SVG is served sandboxed, other files carry no CSP', async () => {
+  assert.match((await get('/css/a.svg')).headers['content-security-policy'], /^sandbox;/);
+  assert.equal((await get('/css/a.css')).headers['content-security-policy'], undefined);
 });
 
 test('serves a file with the right type and headers', async () => {

@@ -111,13 +111,17 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
   app.getUser = (req) => {
     if (req._user !== undefined) return Promise.resolve(req._user);
     return (async () => {
-      if (!userLoader) return null;
-      const session = await app.getSession(req);
-      if (!session) return null;
-      const user = await userLoader(session.userId);
-      if (!user || user.blocked) return null;
-      req._user = user;
-      return user;
+      // null is cached too: render, guards and the handler all ask, and a guest must not cost queries each time.
+      const resolve = async () => {
+        if (!userLoader) return null;
+        const session = await app.getSession(req);
+        if (!session) return null;
+        const user = await userLoader(session.userId);
+        return !user || user.blocked ? null : user;
+      };
+      const user = await resolve();
+      if (req._user === undefined) req._user = user; // a login or logout during the lookup has already set it
+      return req._user;
     })();
   };
 
@@ -298,6 +302,9 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    // A baseline that cannot break inline scripts or styles of themes and modules: no plugins, no <base> or
+    // form hijacking, framing only by ourselves. A stricter script policy is for the project to add.
+    res.setHeader('Content-Security-Policy', "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'");
     if (shuttingDown) res.setHeader('Connection', 'close'); // so a keep-alive connection does not outlive shutdown
     extend(res);
     // res.flash(type, key, params): a notification that survives the redirect that follows (see core/flash.js).
