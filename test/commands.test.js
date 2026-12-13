@@ -1,6 +1,6 @@
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, existsSync, readFileSync, readdirSync, cpSync } from 'node:fs';
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, existsSync, readFileSync, readdirSync, cpSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -168,6 +168,41 @@ test('install: installs the needed commit from the lock, skips existing ones, re
   assert.match(text(), /modules\.lock/);
 });
 
+test('install: stale .tmp-/.bad- folders are swept, fresh ones and .old- are left alone', async () => {
+  const mk = (n, ageMs) => { const d = join(root, 'modules', n); mkdirSync(d); const t = new Date(Date.now() - ageMs); utimesSync(d, t, t); };
+  mk('.tmp-aaaaaaaaaaaa', 2 * 3_600_000);
+  mk('.bad-bbbbbbbbbbbb', 2 * 3_600_000);
+  mk('.tmp-cccccccccccc', 1000);
+  mk('.old-dddddddddddd', 2 * 3_600_000);
+  assert.equal(await run(['install', '--yes'], fakeDeps({})), 0, text());
+  assert.deepEqual(readdirSync(join(root, 'modules')).filter((n) => n.startsWith('.')).sort(), ['.old-dddddddddddd', '.tmp-cccccccccccc']);
+});
+
+test('install: a failure in the middle keeps the finished modules, leaves no leftovers, and a rerun installs only the rest', async () => {
+  const URL_A = 'https://github.com/acme/alpha';
+  const repos = {
+    [URL_A]: { head: SHA, headFiles: files('1.0.0', { name: 'alpha' }), tags: [] },
+    [URL1]: { head: SHA, headFiles: files('1.0.0'), tags: [] }, // the locked commit SHA2 does not exist here
+  };
+  await writeLock(root, { modules: {
+    alpha: { url: URL_A, tag: null, sha: SHA, version: '1.0.0', npm: {} },
+    reports: { url: URL1, tag: null, sha: SHA2, version: '1.0.0', npm: {} },
+  } });
+  const deps = fakeDeps(repos);
+  assert.equal(await run(['install', '--yes'], deps), 1);
+  assert.match(text(), /"reports":/);
+  assert.ok(existsSync(join(root, 'modules', 'alpha', 'module.json')), 'the finished module stays');
+  assert.ok(!existsSync(join(root, 'modules', 'reports')), 'the failed one is not left half-installed');
+  assert.deepEqual(readdirSync(join(root, 'modules')).filter((n) => n.startsWith('.')), [], 'no temporary folders');
+
+  repos[URL1].tags.push({ name: 'v1.0.0', sha: SHA2, files: files('1.0.0') });
+  const again = fakeDeps(repos);
+  lines.length = 0;
+  assert.equal(await run(['install', '--yes'], again), 0, text());
+  assert.deepEqual(again.log.filter((l) => l.startsWith('fetch')), ['fetch bbbb'], 'only the missing module is fetched');
+  assert.ok(existsSync(join(root, 'modules', 'reports', 'module.json')));
+});
+
 test('update: updates to the new tag, restores the previous version on failure, "up to date" when unchanged', async () => {
   const repos = { [URL1]: { head: SHA, headFiles: files(), tags: [{ name: 'v1.0.0', sha: SHA, files: files('1.0.0') }] } };
   assert.equal(await run(['add', URL1, '--yes'], fakeDeps(repos)), 0, text());
@@ -190,6 +225,7 @@ test('update: updates to the new tag, restores the previous version on failure, 
   assert.match(text(), /The previous module version was restored/);
   assert.equal(JSON.parse(readFileSync(join(root, 'modules', 'reports', 'module.json'), 'utf8')).version, '1.1.0');
   assert.equal((await readLock(root)).modules.reports.version, '1.1.0');
+  assert.deepEqual(readdirSync(join(root, 'modules')).filter((n) => n.startsWith('.')), [], 'no .bad-/.old- leftovers after a restore');
 
   lines.length = 0;
   assert.equal(await run(['update', 'auth', '--yes'], fakeDeps(repos)), 1);

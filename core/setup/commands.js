@@ -1,8 +1,9 @@
 // setup.js commands that work with modules: add, install, update, remove, list, backup.
-import { mkdir, rename, rm, writeFile, readFile, stat, readdir } from 'node:fs/promises';
+import { mkdir, rename, rm, writeFile, readFile, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { readManifests, validateManifest, ManifestError } from '../modules.js';
+import { readManifests, readEnabledFlags, readManifestJson, validateManifest, ManifestError } from '../modules.js';
+import { exists, removeTree } from '../fsutil.js';
 import { satisfies, latestTag, compareVersions } from '../semver.js';
 import { runMigrations } from '../db/migrate.js';
 import { readLock, writeLock, parseSource } from './lock.js';
@@ -28,17 +29,32 @@ async function confirm(ctx, question) {
   return YES.has(String(answer).trim().toLowerCase());
 }
 
-const tmpName = (prefix) => `.${prefix}-${randomBytes(6).toString('hex')}`; // the module loader skips folders starting with a dot
+/** rename with a few retries: on Windows EPERM, EBUSY and EACCES are often transient (a scanner or an editor holds the file). */
+async function renameRetry(from, to, tries = 5) {
+  for (let i = 1; ; i++) {
+    try { return await rename(from, to); } catch (err) {
+      if (i >= tries || !['EPERM', 'EBUSY', 'EACCES'].includes(err.code)) throw err;
+      await new Promise((r) => setTimeout(r, 150 * i));
+    }
+  }
+}
+const tmpName =(prefix) => `.${prefix}-${randomBytes(6).toString('hex')}`; // the module loader skips folders starting with a dot
+
+/**
+ * Removes download and failed-swap leftovers (.tmp-*, .bad-*) of crashed runs, older than an hour. ".old-*" is never
+ * swept: after a failed restore it may be the only copy of a module (the error message names it).
+ */
+async function sweepStale(dir) {
+  let names;
+  try { names = await readdir(dir); } catch { return; }
+  for (const n of names) {
+    if (!/^\.(?:tmp|bad)-[0-9a-f]{12}$/.test(n)) continue;
+    try { if (Date.now() - (await stat(join(dir, n))).mtimeMs > 3_600_000) await removeTree(join(dir, n)); } catch { /* busy: next time */ }
+  }
+}
 
 async function readManifestAt(dir) {
-  let raw;
-  try {
-    const file = join(dir, 'module.json');
-    if ((await stat(file)).size > 100 * 1024) throw new ManifestError(['module.json is too large']);
-    raw = JSON.parse((await readFile(file, 'utf8')).replace(/^﻿/, ''));
-  } catch (e) {
-    throw e instanceof ManifestError ? e : new ManifestError([e.code === 'ENOENT' ? 'the repository has no module.json' : `module.json: ${e.message}`]);
-  }
+  const raw = await readManifestJson(dir, { missing: 'the repository has no module.json', invalid: (e) => `module.json: ${e.message}` });
   return validateManifest(raw, raw !== null && typeof raw === 'object' ? raw.name : undefined);
 }
 
@@ -80,7 +96,7 @@ function compatibilityProblems(manifest, { coreVersion, installed, config, enabl
 
 async function state(ctx) {
   const { manifests } = await readManifests(ctx.config.dirs.modules);
-  const enabled = new Map((await ctx.db.sqlite.all('SELECT name, enabled FROM modules')).map((r) => [r.name, Number(r.enabled) === 1]));
+  const enabled = await readEnabledFlags(ctx.db.sqlite);
   return { installed: new Map([...manifests].map(([n, v]) => [n, v.manifest])), enabled };
 }
 
@@ -124,6 +140,7 @@ export async function cmdAdd(ctx, args) {
 
   const modulesDir = config.dirs.modules;
   await mkdir(modulesDir, { recursive: true });
+  await sweepStale(modulesDir);
   const tmp = join(modulesDir, tmpName('tmp'));
   await mkdir(tmp);
   let target = null;
@@ -150,28 +167,36 @@ export async function cmdAdd(ctx, args) {
     return 0;
   } catch (err) {
     if (target) {
-      await rm(target, { recursive: true, force: true, maxRetries: 3 });
+      await removeTree(target);
       await ctx.db.sqlite.run('DELETE FROM modules WHERE name = ?', [nameOf]).catch(() => {});
     }
     throw new CommandError(await failMessage(ctx, err, nameOf) + (target ? '\nInstallation cancelled, the module folder was removed.' : ''));
   } finally {
-    await rm(tmp, { recursive: true, force: true, maxRetries: 3 });
+    await removeTree(tmp);
   }
 }
 
 // --- install ---------------------------------------------------------------------------------
+/**
+ * Root dependencies (pg), if the package is listed in package.json. It runs BEFORE the databases are opened
+ * (see index.js): on a clean clone with PG_URL set, opening Postgres needs the very package this installs.
+ */
+export async function installRootDeps(ctx) {
+  const { out, config } = ctx;
+  const rootPkg = JSON.parse(await readFile(join(config.root, 'package.json'), 'utf8'));
+  if (rootPkg.dependencies && Object.keys(rootPkg.dependencies).length && !(await exists(join(config.root, 'node_modules', 'pg')))) {
+    out('Installing root dependencies (pg)...');
+    await depsOf(ctx).npm.install(config.root, { lock: true });
+  }
+}
+
 export async function cmdInstall(ctx) {
   const { out, config } = ctx;
   const lock = await readLock(config.root);
   const names = Object.keys(lock.modules);
   const modulesDir = config.dirs.modules;
   await mkdir(modulesDir, { recursive: true });
-  // Root dependencies (pg), if Postgres is selected and the package is listed in package.json.
-  const rootPkg = JSON.parse(await readFile(join(config.root, 'package.json'), 'utf8'));
-  if (rootPkg.dependencies && Object.keys(rootPkg.dependencies).length && !(await exists(join(config.root, 'node_modules', 'pg')))) {
-    out('Installing root dependencies (pg)...');
-    await depsOf(ctx).npm.install(config.root, { lock: true });
-  }
+  await sweepStale(modulesDir);
   let installedCount = 0;
   const todo = [];
   for (const name of names) if (!(await exists(join(modulesDir, name)))) todo.push(name);
@@ -195,10 +220,10 @@ export async function cmdInstall(ctx) {
       installedCount++;
       out(`Installed "${name}" ${e.version}`);
     } catch (err) {
-      if (target) await rm(target, { recursive: true, force: true, maxRetries: 3 });
+      if (target) await removeTree(target);
       throw new CommandError(`"${name}": ${err.message}`);
     } finally {
-      await rm(tmp, { recursive: true, force: true, maxRetries: 3 });
+      await removeTree(tmp);
     }
   }
   // The modules table: all found modules (the server applies migrations at startup).
@@ -328,6 +353,7 @@ export async function cmdUpdate(ctx, args) {
     out(WARNING);
     if (!(await confirm(ctx, `Update "${name}" ${e.version}${e.tag ? ` (${e.tag})` : ''} to ${newTag ?? 'HEAD'}?`))) { out('Cancelled.'); code = 1; continue; }
     const modulesDir = config.dirs.modules;
+    await sweepStale(modulesDir);
     const tmp = join(modulesDir, tmpName('tmp'));
     await mkdir(tmp);
     const target = join(modulesDir, name);
@@ -341,7 +367,7 @@ export async function cmdUpdate(ctx, args) {
       st.installed.delete(name);
       const problems = compatibilityProblems(got.manifest, { coreVersion: ctx.coreVersion, installed: st.installed, config, enabled: st.enabled });
       if (problems.length) throw new CommandError(`The update is not suitable:\n-${problems.join('\n- ')}`);
-      await rename(target, old);
+      await renameRetry(target, old); // Windows: an editor, antivirus or the running server may hold a file for a moment
       oldMoved = true;
       await rename(got.dir, target);
       swapped = true;
@@ -350,18 +376,27 @@ export async function cmdUpdate(ctx, args) {
       await ctx.db.sqlite.run('UPDATE modules SET version = ?, updated_at = ? WHERE name = ?', [got.manifest.version, Date.now(), name]);
       lock.modules[name] = { url: e.url, tag: got.tag, sha: got.sha, version: got.manifest.version, npm: npmVersions };
       await writeLock(config.root, lock);
-      await rm(old, { recursive: true, force: true, maxRetries: 3 });
+      await removeTree(old);
       out(`"${name}" updated to ${got.manifest.version}. Restart the server.`);
     } catch (err) {
       lock.modules[name] = e; // restore the previous entry in memory (the file is written last)
       await ctx.db.sqlite.run('UPDATE modules SET version = ? WHERE name = ?', [e.version, name]).catch(() => {});
+      let restored = oldMoved;
+      let restoreError = null;
       if (oldMoved) {
-        await rm(target, { recursive: true, force: true, maxRetries: 3 });
-        await rename(old, target); // restore the previous version
+        try {
+          // The half-installed new version is moved aside, never deleted before the old one is back in place.
+          const bad = join(modulesDir, tmpName('bad'));
+          if (swapped) await renameRetry(target, bad);
+          await renameRetry(old, target);
+          if (swapped) await removeTree(bad).catch(() => {});
+        } catch (re) { restored = false; restoreError = re; }
       }
-      throw new CommandError(await failMessage(ctx, err, name) + (oldMoved ? '\nThe previous module version was restored.' : ''));
+      throw new CommandError(await failMessage(ctx, err, name)
+        + (restored ? '\nThe previous module version was restored.' : '')
+        + (restoreError ? `\nThe previous version could not be put back automatically (${restoreError.message}). It is in ${old}: move it to ${target} by hand.` : ''));
     } finally {
-      await rm(tmp, { recursive: true, force: true, maxRetries: 3 });
+      await removeTree(tmp);
     }
   }
   return code;
@@ -381,7 +416,7 @@ export async function cmdRemove(ctx, args) {
   if (!(await confirm(ctx, `Remove module "${name}"? Tables and data will remain`))) { out('Cancelled.'); return 1; }
 
   const dir = join(config.dirs.modules, name);
-  await rm(dir, { recursive: true, force: true, maxRetries: 3 });
+  await removeTree(dir);
   delete lock.modules[name];
   await writeLock(config.root, lock);
   await ctx.db.sqlite.run('DELETE FROM modules WHERE name = ?', [name]);
@@ -393,7 +428,7 @@ export async function cmdRemove(ctx, args) {
     out('Full data deletion is irreversible. Will be deleted: the folder ' + dataDir + ' (if it exists) and the settings "' + name + '.*".');
     if (tables.length) out(`Tables (${tables.join(', ')}) are not dropped automatically: make a backup (backup) and drop them manually with DROP TABLE.`);
     if (await confirm(ctx, 'Delete the data permanently?')) {
-      await rm(dataDir, { recursive: true, force: true, maxRetries: 3 });
+      await removeTree(dataDir);
       await ctx.db.sqlite.run("DELETE FROM settings WHERE key LIKE ? ESCAPE '\\'", [`${name.replace(/[%_\\]/g, '\\$&')}.%`]);
       out('Data deleted.');
     } else out('Data kept.');
@@ -425,10 +460,6 @@ export async function cmdBackup(ctx) {
   if (removed.length) ctx.out(`Old backups removed: ${removed.length}`);
   ctx.out('The data/files/ files are not part of the backup, copy them separately. Postgres: pg_dump manually.');
   return 0;
-}
-
-async function exists(p) {
-  try { await stat(p); return true; } catch (e) { if (e.code === 'ENOENT') return false; throw e; }
 }
 
 export const COMMANDS = { add: cmdAdd, install: cmdInstall, update: cmdUpdate, remove: cmdRemove, list: cmdList, backup: cmdBackup, lang: cmdLang, theme: cmdTheme };

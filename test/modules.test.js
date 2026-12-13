@@ -101,6 +101,14 @@ test('loadModules: loads, registers routes, fills the modules table', async () =
   done();
 });
 
+test('loadModules: a prerelease core version is compared by its release number; garbage is a clear error', async () => {
+  const { dir, done } = makeModules({ alpha: {} });
+  const { app } = await makeApp();
+  assert.deepEqual((await loadModules(app, { dir, coreVersion: '0.1.0-beta.2+build5' })).loaded, ['alpha']);
+  await assert.rejects(loadModules((await makeApp()).app, { dir, coreVersion: 'next' }), /Invalid version/);
+  done();
+});
+
 test('loadModules: a disabled module is not loaded, the version in the table is updated', async () => {
   const { dir, done } = makeModules({ alpha: {} });
   const { app, sqlite } = await makeApp();
@@ -132,6 +140,25 @@ test('loadModules: dependencies before dependents, a missing dependency or wrong
   assert.match(reasons.old, /version 1\.0\.0 does not fit/);
   assert.match(reasons.lonely, /not installed/);
   assert.match(reasons.chain, /not loaded/);
+  delete globalThis.__order;
+  done();
+});
+
+test('loadModules: a diamond of dependencies loads the shared base once, first', async () => {
+  const order = [];
+  globalThis.__order = order;
+  const track = (n) => `globalThis.__order?.push('${n}'); ${OK_ENTRY}`;
+  const m = (name, requires) => ({ manifest: { name, version: '1.0.0', core: '^0.1.0', requires }, entry: track(name) });
+  const { dir, done } = makeModules({
+    top: m('top', { left: '^1.0.0', right: '^1.0.0' }),
+    left: m('left', { base: '^1.0.0' }),
+    right: m('right', { base: '^1.0.0' }),
+    base: m('base', {}),
+  });
+  const { app } = await makeApp();
+  const r = await loadModules(app, { dir, coreVersion: '0.1.0' });
+  assert.deepEqual(order, ['base', 'left', 'right', 'top']);
+  assert.deepEqual(r.loaded, order);
   delete globalThis.__order;
   done();
 });

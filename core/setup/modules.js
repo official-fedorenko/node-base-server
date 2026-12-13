@@ -1,15 +1,16 @@
 // Modules in the setup wizard: `setup` hooks and commands (`passwd`, etc.) from manifests.
 // Module migrations are applied before the call: the hook works with ready tables.
+import { outLog } from '../fsutil.js';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { readManifests, sortByDependencies } from '../modules.js';
+import { readManifests, readEnabledFlags, sortByDependencies } from '../modules.js';
 import { runMigrations } from '../db/migrate.js';
 import { createPasswordHasher } from '../password.js';
 
 /** Enabled modules (no row in the modules table = enabled) in dependency order. */
 async function enabledModules(config, db) {
   const { manifests, errors } = await readManifests(config.dirs.modules);
-  const state = new Map((await db.sqlite.all('SELECT name, enabled FROM modules')).map((r) => [r.name, Number(r.enabled) === 1]));
+  const state = await readEnabledFlags(db.sqlite);
   const names = [...manifests.keys()].filter((n) => state.get(n) !== false);
   const { order } = sortByDependencies(names, (n) => manifests.get(n).manifest.requires);
   return { list: order.map((n) => manifests.get(n)), errors };
@@ -30,9 +31,15 @@ function makeCtx({ config, db, out, prompt, env, flags, args = [] }) {
   const hasher = createPasswordHasher();
   return {
     db, config, prompt, env, flags, args, out,
-    log: { debug() {}, info: out, warn: out, error: out },
+    log: outLog(out),
     hashPassword: (p) => hasher.hash(p),
   };
+}
+
+/** Whether any installed module declares this command. Reads manifests only: no database is opened or created. */
+export async function hasModuleCommand(config, command) {
+  const { manifests } = await readManifests(config.dirs.modules);
+  return [...manifests.values()].some((m) => m.manifest.commands[command]);
 }
 
 /** Calls the `setup` hooks of enabled modules. Returns the number of errors (already reported). */

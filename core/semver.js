@@ -16,6 +16,16 @@ const VERSION_RE = new RegExp(`^${NUM}\\.${NUM}\\.${NUM}$`);
 const TOKEN_RE = new RegExp(`^(\\^|>=|<=|>|<)?(${NUM}\\.${NUM}\\.${NUM})$`);
 const MAX_RANGE_LENGTH = 100;
 
+/**
+ * The release part of a version ("0.2.0-beta.1+build" -> "0.2.0"): the core may be a prerelease build,
+ * but ranges are compared against its release number. Throws SemverError if what remains is not X.Y.Z.
+ */
+export function coreRelease(text) {
+  const release = typeof text === 'string' ? text.replace(/[-+].*$/, '') : text;
+  parseVersion(release);
+  return release;
+}
+
 /** '1.2.3' -> [1, 2, 3]. Throws SemverError. */
 export function parseVersion(text) {
   const m = typeof text === 'string' ? VERSION_RE.exec(text) : null;

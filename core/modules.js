@@ -4,7 +4,7 @@
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join, isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { satisfies, validateRange, parseVersion } from './semver.js';
+import { satisfies, validateRange, parseVersion, coreRelease } from './semver.js';
 import { runMigrations } from './db/migrate.js';
 
 const NAME_RE = /^[a-z][a-z0-9-]*$/;
@@ -103,6 +103,25 @@ export function validateManifest(raw, folder) {
  * Reads the manifests of all modules in a folder. Returns { manifests: Map(name -> {manifest, dir}), errors: [{name, reason}] }.
  * Folders with invalid names or a bad manifest go to errors; the rest keep loading.
  */
+/**
+ * Reads and parses <dir>/module.json (size limit, BOM, clear messages). Returns the raw object, not yet validated.
+ * missing / invalid: message overrides for callers that read a manifest from somewhere other than modules/.
+ */
+export async function readManifestJson(dir, { missing = 'module.json file is missing', invalid = (e) => `invalid JSON: ${e.message}` } = {}) {
+  const file = join(dir, 'module.json');
+  try {
+    if ((await stat(file)).size > MAX_MANIFEST_BYTES) throw new ManifestError(['module.json is too large']);
+    return JSON.parse((await readFile(file, 'utf8')).replace(/^﻿/, ''));
+  } catch (e) {
+    throw e instanceof ManifestError ? e : new ManifestError([e.code === 'ENOENT' ? missing : invalid(e)]);
+  }
+}
+
+/** Map name -> enabled (boolean) from the modules table; a module that has no row is absent from the map. */
+export async function readEnabledFlags(sqlite) {
+  return new Map((await sqlite.all('SELECT name, enabled FROM modules')).map((r) => [r.name, Number(r.enabled) === 1]));
+}
+
 export async function readManifests(modulesDir) {
   const manifests = new Map();
   const errors = [];
@@ -119,12 +138,7 @@ export async function readManifests(modulesDir) {
     if (!NAME_RE.test(name)) { errors.push({ name, reason: 'invalid module folder name' }); continue; }
     const dir = join(modulesDir, name);
     try {
-      const file = join(dir, 'module.json');
-      if ((await stat(file)).size > MAX_MANIFEST_BYTES) throw new ManifestError(['module.json is too large']);
-      let raw;
-      try { raw = JSON.parse((await readFile(file, 'utf8')).replace(/^\uFEFF/, '')); } catch (e) {
-        throw e instanceof ManifestError ? e : new ManifestError([e.code === 'ENOENT' ? 'module.json file is missing' : `invalid JSON: ${e.message}`]);
-      }
+      const raw = await readManifestJson(dir);
       manifests.set(name, { manifest: validateManifest(raw, name), dir });
     } catch (err) {
       errors.push({ name, reason: err instanceof ManifestError ? err.message : String(err.message ?? err) });
@@ -171,6 +185,7 @@ export function sortByDependencies(names, requiresOf) {
  */
 export async function loadModules(app, { dir, coreVersion, registerTimeout = REGISTER_TIMEOUT_MS }) {
   const { log } = app;
+  coreVersion = coreRelease(coreVersion); // "0.2.0-beta" is compared as 0.2.0; garbage fails here with a clear message
   const sqlite = app.db?.sqlite;
   if (!sqlite) throw new Error('loadModules: a SQLite database is required (app.db.sqlite)');
 
@@ -179,7 +194,7 @@ export async function loadModules(app, { dir, coreVersion, registerTimeout = REG
   for (const e of errors) log.error(`Module "${e.name}" skipped: ${e.reason}`);
 
   await syncModulesTable(sqlite, manifests);
-  const enabled = new Map((await sqlite.all('SELECT name, enabled FROM modules')).map((r) => [r.name, Number(r.enabled) === 1]));
+  const enabled = await readEnabledFlags(sqlite);
 
   const candidates = [];
   for (const name of manifests.keys()) {

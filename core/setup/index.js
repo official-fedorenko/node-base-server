@@ -8,8 +8,10 @@ import { openDatabases } from '../db/index.js';
 import { npm as realNpm } from './git.js';
 import { existsSync } from 'node:fs';
 import { runWizard } from './wizard.js';
-import { runModuleSetups, runModuleCommand } from './modules.js';
-import { COMMANDS, CommandError } from './commands.js';
+import { runModuleSetups, runModuleCommand, hasModuleCommand } from './modules.js';
+import { outLog } from '../fsutil.js';
+import { coreRelease } from '../semver.js';
+import { COMMANDS, CommandError, installRootDeps } from './commands.js';
 import { installBundled, installedCodes, listBundled } from '../langs.js';
 import { readFile } from 'node:fs/promises';
 
@@ -100,15 +102,21 @@ export async function main(argv, { root = ROOT, env = process.env, stdin = proce
     if (command && !PLANNED.includes(command)) {
       // A module command (e.g. passwd): needs a ready .env and database.
       const config = loadConfig({ root, env });
-      db = await openDatabases(config, { debug() {}, info() {}, warn: out, error: out }, { pgModule: deps?.pgModule });
+      if (!(await hasModuleCommand(config, command))) { // a typo must not create data/ and db.sqlite
+        out(`Unknown command "${command}" (or the required module is not installed).`);
+        out('Help: node setup.js --help');
+        return 2;
+      }
+      db = await openDatabases(config, { ...outLog(out), info() {} }, { pgModule: deps?.pgModule });
       const code = await runModuleCommand(command, { config, db, out, prompt, env, flags, args: positionals.slice(1) });
       if (code === null) { out(`Unknown command "${command}" (or the required module is not installed).`); out('Help: node setup.js --help'); return 2; }
       return code;
     }
     if (command) {
       const config = loadConfig({ root, env, requireSecret: false }); // a clean clone may have no .env
-      db = await openDatabases(config, { debug() {}, info() {}, warn: out, error: out }, { pgModule: deps?.pgModule });
-      const { version: coreVersion } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+      if (command === 'install') await installRootDeps({ config, out, deps });
+      db = await openDatabases(config, { ...outLog(out), info() {} }, { pgModule: deps?.pgModule });
+      const coreVersion = coreRelease(JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).version);
       try {
         return await COMMANDS[command]({ config, db, out, prompt, flags, coreVersion, deps }, positionals.slice(1));
       } catch (err) {
@@ -122,7 +130,7 @@ export async function main(argv, { root = ROOT, env = process.env, stdin = proce
     if (result.secretGenerated) out('Session secret (SESSION_SECRET) generated and written to .env.');
 
     const config = loadConfig({ root, env });
-    const log = { debug() {}, info: out, warn: out, error: out };
+    const log = outLog(out);
     if (config.pgUrl && !existsSync(join(root, 'node_modules', 'pg'))) {
       out('Postgres selected: installing the pg package...');
       await (deps?.npm ?? realNpm).add(root, 'pg@8');
@@ -130,7 +138,7 @@ export async function main(argv, { root = ROOT, env = process.env, stdin = proce
     db = await openDatabases(config, log, { pgModule: deps?.pgModule });
     out('Database ready.');
     // Languages from LANGS that need a dictionary and have a pack shipped with the template: install them.
-    const coreVersion = await readFile(join(root, 'package.json'), 'utf8').then((t) => JSON.parse(t).version, () => undefined);
+    const coreVersion = await readFile(join(root, 'package.json'), 'utf8').then((t) => coreRelease(JSON.parse(t).version), () => undefined);
     const have = new Set(installedCodes(config.dirs.langs));
     for (const pack of await listBundled(config)) {
       if (!config.langs.includes(pack.code) || have.has(pack.code)) continue;

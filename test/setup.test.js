@@ -146,6 +146,16 @@ test('main --yes: .env, a database with core migrations, the secret is not print
   p.done();
 });
 
+test('main: an unknown command does not create data/ or the database', async () => {
+  const p = project();
+  try {
+    const o = capture();
+    assert.equal(await main(['frobnicate'], { root: p.root, env: {}, stdin: new PassThrough(), stdout: o.stream }), 2);
+    assert.match(o.text, /Unknown command "frobnicate"/);
+    assert.equal(existsSync(join(p.root, 'data')), false, 'no data folder for a typo');
+  } finally { p.done(); }
+});
+
 test('main: help, unknown flag, unknown command, settings error', async () => {
   const run = async (argv, env = {}) => {
     const p = project();

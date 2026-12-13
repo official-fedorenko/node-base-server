@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseVersion, compareVersions, satisfies, validateRange, latestTag, SemverError } from '../core/semver.js';
+import { parseVersion, compareVersions, satisfies, validateRange, latestTag, coreRelease, SemverError } from '../core/semver.js';
 
 test('parseVersion: only X.Y.Z', () => {
   assert.deepEqual(parseVersion('1.20.3'), [1, 20, 3]);
@@ -53,4 +53,12 @@ test('latestTag: picks the highest version, ignores foreign tags and prereleases
   assert.equal(latestTag(['1.0.0', 'v1.0.1', 'nightly', 'v2.0.0-beta', 'release-3']), 'v1.0.1');
   assert.equal(latestTag([]), undefined);
   assert.equal(latestTag(['main', 'latest']), undefined);
+});
+
+test('coreRelease: drops prerelease and build parts, rejects what is not X.Y.Z', () => {
+  assert.equal(coreRelease('0.2.0'), '0.2.0');
+  assert.equal(coreRelease('0.2.0-beta.1'), '0.2.0');
+  assert.equal(coreRelease('1.0.0+abc'), '1.0.0');
+  assert.throws(() => coreRelease('beta'), SemverError);
+  assert.throws(() => coreRelease(undefined), SemverError);
 });
