@@ -93,6 +93,16 @@ test('comments cannot hide anything from the checks, and cannot glue a link into
   assert.equal(await run('<a href="/{{a}}/{{b}}">', { a: 'x', b: 'y' }), '<a href="/x/y">', 'text between substitutions resets it');
 });
 
+test('links: nothing loads code through script, use or SVG animation; a slash followed by a tab is still a slash', async () => {
+  await bad('<svg><script href="{{x}}"></script></svg>', /forbidden/);
+  await bad('<svg><script xlink:href="{{x}}"></script></svg>', /forbidden/);
+  await bad('<svg><use href="{{x}}"/></svg>', /forbidden/);
+  await bad('<svg><set attributeName="href" to="{{y}}"/></svg>', /forbidden/);
+  await bad('<svg><animate attributeName="href" values="{{y}}"/></svg>', /forbidden/);
+  assert.equal(await run('<a href="/\t{{x}}">', { x: '/evil' }), '<a href="/\t">');
+  assert.equal(await run('<a href="/\n{{x}}">', { x: '/evil' }), '<a href="/\n">');
+});
+
 test('blocks must not change the HTML context', async () => {
   await bad('{{#if a}}<div class="{{/if}}">', /context/);
   await bad('{{#if a}}<script>{{else}}<p>{{/if}}', /context/);

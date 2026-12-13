@@ -45,6 +45,8 @@ const URL_ATTRS = new Set(['href', 'src', 'action', 'formaction', 'poster', 'dat
 // Attributes where any substitution is unsafe.
 const FORBIDDEN_ATTRS = new Set(['srcdoc', 'srcset', 'imagesrcset', 'style']);
 const BANNED_TEXT = /<!--?>|<!--->|--!>|<\s*(?:noscript|xmp|iframe|noembed|noframes|plaintext)\b/i;
+const SVG_ANIM_TAGS = new Set(['set', 'animate', 'animatetransform', 'animatemotion']);
+const SVG_ANIM_ATTRS = new Set(['to', 'from', 'by', 'values']);
 const RAW_MODES = new Set(['script', 'style']);
 const SAFE_URL_START = /^(?:\/|#|\?|\.\.?\/|https?:\/\/|mailto:)/i;
 
@@ -407,12 +409,13 @@ export async function compileTemplate(source, { name = 'template', resolvePartia
       if (kind === 'structural') throw new TemplateError('partials, {{@content}} and {{head}} cannot be inserted into an attribute', ctx);
       if (!pos.quote) throw new TemplateError('an attribute value must be quoted', ctx);
       if (pos.tag === 'meta' && pos.attr === 'content') throw new TemplateError('substitutions are forbidden in <meta content> (refresh gives an open redirect)', ctx);
+      if (SVG_ANIM_TAGS.has(pos.tag) && SVG_ANIM_ATTRS.has(pos.attr)) throw new TemplateError(`substitutions are forbidden in <${pos.tag} ${pos.attr}> (it can set a link to a script URL)`, ctx);
       if (FORBIDDEN_ATTRS.has(pos.attr)) throw new TemplateError(`substitutions are forbidden in the ${pos.attr} attribute`, ctx);
       if (kind === 'json') return 'html';
       if (triple) throw new TemplateError('raw output {{{ }}} is forbidden inside an attribute value: it could break out of the attribute', ctx);
       if (pos.attr.startsWith('on')) throw new TemplateError(`only {{json ...}} is allowed in the ${pos.attr} attribute`, ctx);
       if (URL_ATTRS.has(pos.attr)) {
-        if ((pos.tag === 'script' && pos.attr === 'src') || (pos.tag === 'base' && pos.attr === 'href') || (pos.tag === 'link' && pos.attr === 'href') || (pos.tag === 'object' && pos.attr === 'data') || pos.tag === 'embed') {
+        if (pos.tag === 'script' || pos.tag === 'use' || (pos.tag === 'base' && pos.attr === 'href') || (pos.tag === 'link' && pos.attr === 'href') || (pos.tag === 'object' && pos.attr === 'data') || pos.tag === 'embed') {
           throw new TemplateError(`in <${pos.tag} ${pos.attr}> substitutions are forbidden (data must not control loading of code or styles)`, ctx);
         }
         if (!pos.frozen) {
@@ -429,7 +432,7 @@ export async function compileTemplate(source, { name = 'template', resolvePartia
         }
         // "/" + a value that itself starts with / or \ would make a protocol-relative link ("//host").
         // The same holds for consecutive substitutions: the first may be empty, and the second glued to the "/".
-        if (pos.glue || (!pos.frozen && /^[\x00-\x20]*[\\/]$/.test(pos.prefix))) { tracker.s.glue = true; return 'urlrel'; }
+        if (pos.glue || (!pos.frozen && /^[\x00-\x20]*[\\/][\t\n\r]*$/.test(pos.prefix))) { tracker.s.glue = true; return 'urlrel'; }
         return 'html';
       }
       return 'html';

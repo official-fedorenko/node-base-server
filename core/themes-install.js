@@ -111,16 +111,47 @@ function checkSvg(text, rel) {
   }
 }
 
+const URL_ATTRS = new Set(['href', 'src', 'action', 'formaction', 'poster', 'data', 'cite', 'background', 'ping', 'xlink:href', 'manifest']);
+const BANNED_TAGS = new Set(['script', 'set', 'animate', 'animatetransform', 'animatemotion', 'use', 'embed', 'object', 'iframe', 'base', 'applet', 'frame', 'frameset']);
+
+/**
+ * A theme from GitHub is "never code". The template is scanned tag by tag (quoted values are respected, so a ">" or a
+ * missing space cannot hide an attribute): no script-like or loading tags, no on* attributes, no meta refresh,
+ * no literal link with a scheme other than http, https or mailto (entities and control characters are looked through),
+ * and no raw {{{ }}} output. Substitutions in links are checked by the template engine itself.
+ */
+function checkThemeHtml(text, rel) {
+  if (text.includes('{{{')) fail(`${rel}: raw output {{{ }}} is not allowed in templates of an installed theme`);
+  const tagRe = /<\s*\/?\s*([A-Za-z][^\s\/>]*)((?:"[^"]*"|'[^']*'|[^'">])*)>?/g;
+  for (const m of text.matchAll(tagRe)) {
+    const tag = m[1].toLowerCase().replace(/^[\w.-]+:/, ''); // <s:script> is a script too
+    if (BANNED_TAGS.has(tag)) fail(`${rel}: <${tag}> is not allowed in templates of an installed theme`);
+    const attrRe = /([^\s"'<>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
+    for (const a of m[2].matchAll(attrRe)) {
+      const name = a[1].toLowerCase();
+      const value = a[2] ?? a[3] ?? a[4] ?? '';
+      if (name.startsWith('on')) fail(`${rel}: event attributes (${name}=) are not allowed in templates of an installed theme`);
+      if (tag === 'meta' && name === 'http-equiv') fail(`${rel}: <meta http-equiv> is not allowed in templates of an installed theme`);
+      if (name === 'srcdoc') fail(`${rel}: srcdoc is not allowed in templates of an installed theme`);
+      if (URL_ATTRS.has(name) || name === 'xlink:href') {
+        const literal = value.replace(/\{\{[^}]*\}\}/g, '');
+        if (/&(?:#|colon;|tab;|newline;)/i.test(literal)) fail(`${rel}: character references are not allowed in links of an installed theme`);
+        const cleaned = literal.replace(/[\t\n\r]/g, '').replace(/^[\x00-\x20]+/, '');
+        const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(cleaned);
+        if (scheme && !['http', 'https', 'mailto'].includes(scheme[1].toLowerCase())) fail(`${rel}: links with the scheme "${scheme[1]}:" are not allowed in templates of an installed theme`);
+        if (/^[\/]{2}/.test(cleaned)) fail(`${rel}: protocol-relative links are not allowed in templates of an installed theme`);
+      }
+    }
+  }
+}
+
 /**
  * Template check: every view must compile. Partials are looked up in the new theme, then in the default theme;
  * a partial that is in neither (it may belong to a module) is not an error here.
  */
 async function checkTemplate(source, rel, partials) {
   const text = source.replace(/\{\{![^]*?\}\}/g, ''); // comments vanish in the page: the checks must see what the browser sees
-  // A theme from GitHub is "never code": no inline scripts or handlers, and no raw (unescaped) output.
-  if (/<\s*script/i.test(text)) fail(`${rel}: <script> is not allowed in templates of an installed theme`);
-  if (/<[^>]*\son[a-z]+\s*=/i.test(text)) fail(`${rel}: event attributes (on...=) are not allowed in templates of an installed theme`);
-  if (text.includes('{{{')) fail(`${rel}: raw output {{{ }}} is not allowed in templates of an installed theme`);
+  checkThemeHtml(text, rel);
   const resolvePartial = async (name) => {
     if (!isViewName(name)) throw new Error('invalid partial name');
     for (const [id, dir] of partials) {

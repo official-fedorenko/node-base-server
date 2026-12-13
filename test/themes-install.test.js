@@ -159,6 +159,10 @@ test('install: every rejection rule names the file', async () => {
     await rejects(p, add({ 'views/evil.html': '<p>{{{x}}}</p>' }), /views\/evil\.html: raw output/);
     await rejects(p, add({ 'views/evil.html': '<p onclick="a()">x</p>' }), /views\/evil\.html: event attributes/);
     await rejects(p, add({ 'views/evil.html': '<a href="/{{x' }), /views\/evil\.html: the template does not compile/);
+    for (const html of ['<svg/onload=alert(1)>', '<a href="x"onclick="x">', '<a title=">" onclick="x">', '<scr{{! c }}ipt>1</script>', '<a href="javascript:alert(1)">', '<a href="&#106;avascript:x">', '<a href=" jav&Tab;ascript:x">', '<form action="data:text/html,x">', '<meta http-equiv="refresh" content="0;url=/x">', '<svg><s:script>1</s:script></svg>', '<svg><set attributeName="href" to="x"/></svg>', '<a href="//evil.example/">', '<iframe src="/x"></iframe>']) {
+      await rejects(p, add({ 'views/evil.html': html }), /views\/evil\.html/);
+    }
+    assert.equal((await install(p, add({ 'views/ok.html': '<a href="/x" title="a > b" class="c">{{! note }}<a href="https://example.com/{{x}}">y</a></a>' }))).name, 'sunset', 'ordinary links and a ">" inside a quoted value are fine');
     for (const svg of ['<svg xmlns:s="http://www.w3.org/2000/svg"><s:script>1</s:script></svg>', '<svg><a xlink:href="&#106;avascript:1"/></svg>', '<svg><a href="https://evil.example/"/></svg>', '<!DOCTYPE svg [<!ENTITY a "b">]><svg/>']) {
       await rejects(p, add({ 'public/x.svg': svg }), /public\/x\.svg/);
     }

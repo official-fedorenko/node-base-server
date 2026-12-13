@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { installBundled, installFromGithub, removePack, listInstalled, listBundled, LangPackError } from '../../core/langs.js';
 import { safeNext } from '../auth/lib.js';
+import { cookieIsSecure } from '../../core/request.js';
 
 const CODE_RE = /^[a-z]{2,3}$/;
 
@@ -83,7 +84,7 @@ export function registerLanguages(app, { render, back, opts }) {
   router.post('/admin/lang', (req, res) => {
     const code = req.body?.lang;
     if (typeof code === 'string' && config.langs.includes(code)) {
-      res.setHeader('Set-Cookie', `lang=${code}; Path=/; Max-Age=31536000; SameSite=Lax${config.cookieSecure === true ? '; Secure' : ''}`);
+      res.setHeader('Set-Cookie', `lang=${code}; Path=/; Max-Age=31536000; SameSite=Lax${cookieIsSecure(req, config) ? '; Secure' : ''}`);
     }
     return res.redirect(safeNext(req.body?.next).startsWith('/admin') ? safeNext(req.body?.next) : '/admin', 303);
   }, opts);
