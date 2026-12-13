@@ -92,3 +92,4 @@ th { color: var(--muted); font-weight: 600; font-size: .8rem; text-transform: up
 .cta .actions { margin-top: 1.5rem; }
 .bar-nav form.inline { display: flex; align-items: center; }
 button.link { font: inherit; font-weight: 550; line-height: inherit; }
+.bar-nav button, button.link { margin: 0; }
