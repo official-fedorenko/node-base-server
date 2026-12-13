@@ -31,6 +31,13 @@ export function wantsJson(req, pathname = req.url) {
   return json >= 0 && (html < 0 || json < html);
 }
 
+/** The request announces a body (Content-Length > 0 or chunked) and it has not been read to the end. */
+function hasUnreadBody(req) {
+  if (req.readableEnded) return false;
+  const h = req.headers ?? {};
+  return Number(h['content-length']) > 0 || h['transfer-encoding'] !== undefined;
+}
+
 /**
  * Sends the error response. Any exception that is not an HttpError becomes a 500
  * without revealing details. An error response always carries X-Robots-Tag: noindex.
@@ -51,8 +58,9 @@ export function sendError(req, res, err, { pathname } = {}) {
     'Content-Length': Buffer.byteLength(body),
     'X-Robots-Tag': 'noindex',
     'Cache-Control': 'no-store',
-    // The client does not read the error body after a response to an incomplete request: we close the connection on 4xx/5xx without reading the body.
-    ...(http.status === 413 || http.status === 408 ? { Connection: 'close' } : {}),
+    // Closing is needed when the request body was not read (an early 401, 403, 429...): otherwise Node would drain it
+    // on a keep-alive connection, letting a client push data for the whole request timeout. 413 and 408 always close.
+    ...(http.status === 413 || http.status === 408 || hasUnreadBody(req) ? { Connection: 'close' } : {}),
   });
   res.end(req.method === 'HEAD' ? undefined : body);
 }

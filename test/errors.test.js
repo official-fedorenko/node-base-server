@@ -65,6 +65,15 @@ test('sendError: 413 closes the connection', () => {
   assert.equal(res.headers.Connection, 'close');
 });
 
+test('sendError: an unread request body closes the connection, a read one or no body keeps it', () => {
+  const send = (headers, readableEnded) => { const res = fakeRes(); sendError({ method: 'POST', url: '/x', headers, readableEnded }, res, new HttpError(401)); return res.headers.Connection; };
+  assert.equal(send({ 'content-length': '5' }, false), 'close');
+  assert.equal(send({ 'transfer-encoding': 'chunked' }, false), 'close');
+  assert.equal(send({ 'content-length': '5' }, true), undefined, 'the body was read');
+  assert.equal(send({ 'content-length': '0' }, false), undefined);
+  assert.equal(send({}, false), undefined);
+});
+
 test('HttpError: a status outside 400..599 is forbidden', () => {
   assert.throws(() => new HttpError(99), RangeError);
   assert.throws(() => new HttpError(200), RangeError);
