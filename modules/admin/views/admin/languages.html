@@ -1,5 +1,4 @@
 {{layout 'admin'}}
-{{> admin-nav}}
 <h1>{{t 'admin.languages.title'}}</h1>
 <p>{{t 'admin.languages.intro'}} {{t 'admin.languages.restart'}}</p>
 {{#if hasPending}}<p>{{t 'admin.languages.pending'}} {{#each pending}}{{code}} ({{title}}) {{/each}}</p>{{/if}}

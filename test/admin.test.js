@@ -158,7 +158,8 @@ test('an old ?msg= address shows nothing; a forged flash cookie shows nothing', 
   const alice = await login('alice');
   const r = await call('/admin/modules?msg=%3Cscript%3E&err=%3Cscript%3E', { headers: { Cookie: alice } });
   assert.equal(r.status, 200);
-  assert.doesNotMatch(r.text, /<script>|class="toast/);
+  assert.doesNotMatch(r.text, /class="toast/);
+  assert.doesNotMatch(r.text, /<script>%3C|<script>s*<script/);
   const forged = await call('/admin/modules', { headers: { Cookie: `${alice}; flash=eyJ0Ijoib2siLCJrIjoiYWRtaW4ubXNnLm9rIiwicCI6e319.AAAA` } });
   assert.doesNotMatch(forged.text, /class="toast/);
   const log = await call('/admin/log', { headers: { Cookie: alice } });

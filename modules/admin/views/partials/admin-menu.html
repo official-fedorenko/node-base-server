@@ -1,0 +1,16 @@
+<ul class="menu">
+<li><a href="/admin">{{t 'admin.nav.users'}}</a></li>
+<li><a href="/admin/log">{{t 'admin.nav.log'}}</a></li>
+<li><a href="/admin/modules">{{t 'admin.nav.modules'}}</a></li>
+<li><a href="/admin/languages">{{t 'admin.nav.languages'}}</a></li>
+<li><a href="/admin/themes">{{t 'admin.nav.themes'}}</a></li>
+{{#each extraLinks}}
+<li><a href="{{href}}">{{label}}</a></li>
+{{/each}}
+</ul>
+<div class="side-foot">
+{{#if hasUiLangs}}
+<form method="post" action="/admin/lang" class="side-langs"><input type="hidden" name="next" value="{{here}}">{{#each uiLangs}}<button type="submit" name="lang" value="{{code}}"{{#if current}} aria-current="true" disabled="disabled"{{/if}}>{{code}}</button> {{/each}}</form>
+{{/if}}
+<form method="post" action="/logout"><button type="submit">{{t 'admin.nav.logout'}}</button></form>
+</div>

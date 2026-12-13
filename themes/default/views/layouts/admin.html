@@ -6,15 +6,43 @@
 {{head}}
 </head>
 <body class="admin">
+<script>
+(function () {
+  try { if (localStorage.getItem('admin-nav') === 'closed' || (localStorage.getItem('admin-nav') === null && window.innerWidth < 800)) document.body.classList.add('nav-closed'); } catch (e) {}
+})();
+</script>
 <header class="top">
-<div class="wrap top-in">
+<button type="button" class="nav-toggle" aria-controls="side" aria-label="{{t 'site.menu'}}"><span></span><span></span><span></span></button>
 <span class="top-title"><strong>{{siteName}}</strong> <span class="badge">{{t 'site.admin_panel'}}</span></span>
-<a href="/">{{t 'site.view'}}</a>
-</div>
+<a href="/" class="top-site">{{t 'site.view'}}</a>
 </header>
+<div class="shell">
+<aside id="side" class="side" aria-label="{{t 'site.menu'}}">
+{{> admin-menu}}
+</aside>
+<div class="scrim"></div>
 <main class="wrap">
 {{@content}}
 </main>
+</div>
 {{> toasts}}
+<script>
+(function () {
+  var body = document.body;
+  var path = location.pathname.replace(/\/$/, '') || '/';
+  var best = null;
+  document.querySelectorAll('#side .menu a').forEach(function (a) {
+    var h = a.getAttribute('href');
+    if ((path === h || (h !== '/admin' && path.indexOf(h + '/') === 0)) && (!best || h.length > best.getAttribute('href').length)) best = a;
+  });
+  if (best) best.setAttribute('aria-current', 'page');
+  function toggle() {
+    var closed = body.classList.toggle('nav-closed');
+    try { localStorage.setItem('admin-nav', closed ? 'closed' : 'open'); } catch (e) {}
+  }
+  document.querySelector('.nav-toggle').addEventListener('click', toggle);
+  document.querySelector('.scrim').addEventListener('click', toggle);
+})();
+</script>
 </body>
 </html>
