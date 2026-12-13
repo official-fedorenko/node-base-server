@@ -115,7 +115,8 @@ function checkSvg(text, rel) {
  * Template check: every view must compile. Partials are looked up in the new theme, then in the default theme;
  * a partial that is in neither (it may belong to a module) is not an error here.
  */
-async function checkTemplate(text, rel, partials) {
+async function checkTemplate(source, rel, partials) {
+  const text = source.replace(/\{\{![^]*?\}\}/g, ''); // comments vanish in the page: the checks must see what the browser sees
   // A theme from GitHub is "never code": no inline scripts or handlers, and no raw (unescaped) output.
   if (/<\s*script/i.test(text)) fail(`${rel}: <script> is not allowed in templates of an installed theme`);
   if (/<[^>]*\son[a-z]+\s*=/i.test(text)) fail(`${rel}: event attributes (on...=) are not allowed in templates of an installed theme`);
@@ -128,7 +129,7 @@ async function checkTemplate(text, rel, partials) {
     }
     return { id: `missing:${name}`, source: '' };
   };
-  try { await compileTemplate(text, { name: rel, resolvePartial }); } catch (err) { fail(`${rel}: the template does not compile: ${String(err.message).split('\n')[0].slice(0, 200)}`); }
+  try { await compileTemplate(source, { name: rel, resolvePartial }); } catch (err) { fail(`${rel}: the template does not compile: ${String(err.message).split('\n')[0].slice(0, 200)}`); }
 }
 
 /** Reads theme.json from the repository root; returns the parsed object (limits: regular file, up to 256 KB). */

@@ -83,6 +83,16 @@ test('links: protocol-relative addresses and raw output in attributes are refuse
   assert.equal(await run('<p>{{{u}}}</p>', { u: '<b>x</b>' }), '<p><b>x</b></p>');
 });
 
+test('comments cannot hide anything from the checks, and cannot glue a link into //host', async () => {
+  assert.equal(await run('<p>a{{! x }}b</p>', {}), '<p>ab</p>');
+  await bad('<scr{{! x }}ipt>{{x}}</script>', /only \{\{json/); // still a <script>: the comment did not hide it
+  assert.equal(await run('<ifr{{! }}ame>', {}).catch((e) => e.message).then((r) => /iframe|forbidden/i.test(r)), true);
+  assert.equal(await run('<a href="/{{a}}{{b}}">', { a: '', b: '/evil.com' }), '<a href="/">');
+  assert.equal(await run('<a href="{{#if x}}/{{/if}}{{b}}">', { x: true, b: '/evil.com' }), '<a href="/">');
+  assert.equal(await run('<a href="{{#if x}}/{{/if}}{{b}}">', { x: true, b: 'javascript:alert(1)' }), '<a href="/#">');
+  assert.equal(await run('<a href="/{{a}}/{{b}}">', { a: 'x', b: 'y' }), '<a href="/x/y">', 'text between substitutions resets it');
+});
+
 test('blocks must not change the HTML context', async () => {
   await bad('{{#if a}}<div class="{{/if}}">', /context/);
   await bad('{{#if a}}<script>{{else}}<p>{{/if}}', /context/);

@@ -77,7 +77,7 @@ export function sanitizeUrl(value) {
 }
 
 /** A value glued to a "/" prefix: it must not start with / or \ (that would give "//host"). */
-const sanitizeUrlRest = (value) => (/^[\x00-\x20]*[\\/]/.test(String(value)) ? '' : String(value));
+const sanitizeUrlRest = (value) => (sanitizeUrl(value) === '#' ? '#' : /^[\x00-\x20]*[\\/]/.test(String(value)) ? '' : String(value));
 
 // ---------------------------------------------------------------------------------------------
 // Tracking the HTML context while parsing the template
@@ -90,7 +90,7 @@ const isLetter = (c) => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
 /** A small HTML state machine: knows where we are (text, tag, attribute value, script, style). */
 class HtmlTracker {
   constructor() {
-    this.s = { mode: 'data', tag: '', raw: '', attr: '', quote: '', prefix: '', frozen: false, buf: '' };
+    this.s = { mode: 'data', tag: '', raw: '', attr: '', quote: '', prefix: '', frozen: false, glue: false, buf: '' };
   }
 
   snapshot() { return { ...this.s }; }
@@ -98,14 +98,14 @@ class HtmlTracker {
   key() { const { mode, tag, raw, attr, quote } = this.s; return `${mode}|${tag}|${raw}|${attr}|${quote}`; }
   /** After a substitution the start of the attribute value is no longer known. */
   bump() { this.s.frozen = true; }
-  addPrefix(c) { if (!this.s.frozen && this.s.prefix.length < 64) this.s.prefix += c; }
+  addPrefix(c) { this.s.glue = false; if (!this.s.frozen && this.s.prefix.length < 64) this.s.prefix += c; }
 
   /** Where the position is: text, script, style, attr (quote is non-empty for a quoted value) or tag. */
   position() {
     const { mode, raw, attr, quote, prefix, frozen, tag } = this.s;
     if (mode === 'data' || mode === 'comment') return { kind: 'text' };
     if (mode === 'raw') return { kind: raw };
-    if (mode === 'valueq' || mode === 'valueunq') return { kind: 'attr', attr, quote, prefix, frozen, tag };
+    if (mode === 'valueq' || mode === 'valueunq') return { kind: 'attr', attr, quote, prefix, frozen, glue: this.s.glue, tag };
     return { kind: 'tag' };
   }
 
@@ -154,7 +154,7 @@ class HtmlTracker {
           break;
         case 'beforevalue':
           if (isSpace(c)) break;
-          if (c === '"' || c === "'") { s.mode = 'valueq'; s.quote = c; s.prefix = ''; s.frozen = false; } else if (c === '>') this.#endStartTag(); else { s.mode = 'valueunq'; s.prefix = c; s.frozen = false; }
+          if (c === '"' || c === "'") { s.mode = 'valueq'; s.quote = c; s.prefix = ''; s.frozen = false; s.glue = false; } else if (c === '>') this.#endStartTag(); else { s.mode = 'valueunq'; s.prefix = c; s.frozen = false; s.glue = false; }
           break;
         case 'valueq':
           if (c === s.quote) { s.mode = 'beforeattr'; s.attr = ''; s.quote = ''; } else this.addPrefix(c);
@@ -184,7 +184,7 @@ class HtmlTracker {
   #endStartTag() {
     const s = this.s;
     if (s.tag === 'script' || s.tag === 'style') { s.mode = 'raw'; s.raw = s.tag; s.buf = ''; } else { s.mode = 'data'; s.raw = ''; }
-    s.attr = ''; s.quote = ''; s.prefix = ''; s.frozen = false;
+    s.attr = ''; s.quote = ''; s.prefix = ''; s.frozen = false; s.glue = false;
     if (s.mode === 'data') s.tag = '';
   }
 }
@@ -212,7 +212,15 @@ function tokenize(source, name) {
     countLines(inner);
     i = close + closer.length;
   }
-  return tokens;
+  // Comments are dropped and the text around them is joined BEFORE any check: a comment inside a word
+  // ("<scr{{! x}}ipt>") must not hide it from the checks, since the browser sees the joined text.
+  const merged = [];
+  for (const t of tokens) {
+    if (t.type === 'tag' && !t.triple && t.inner.startsWith('!')) continue;
+    const last = merged[merged.length - 1];
+    if (t.type === 'text' && last?.type === 'text') last.value += t.value; else merged.push(t);
+  }
+  return merged;
 }
 
 /** Path: this, this.a, @root.a.b, @index, @first, @last, a.b.0 */
@@ -412,14 +420,16 @@ export async function compileTemplate(source, { name = 'template', resolvePartia
             const next = tokens[ti + 1];
             const whole = next && next.type === 'text' && next.value.startsWith(pos.quote);
             if (!whole) throw new TemplateError(`the value of attribute ${pos.attr} cannot start with a substitution together with other text: the link scheme cannot be checked`, ctx);
-            return triple ? 'raw' : 'url';
+            if (pos.glue) { tracker.s.glue = true; return 'urlrel'; } // an earlier block may have written a lone "/"
+            return 'url';
           }
           if (!SAFE_URL_START.test(pos.prefix.replace(/^[\x00-\x20]+/, ''))) {
             throw new TemplateError(`the value of attribute ${pos.attr} must start with /, #, ?, ./, ../, http://, https:// or mailto: before the substitution`, ctx);
           }
         }
         // "/" + a value that itself starts with / or \ would make a protocol-relative link ("//host").
-        if (!pos.frozen && /^[\x00-\x20]*[\\/]$/.test(pos.prefix)) return 'urlrel';
+        // The same holds for consecutive substitutions: the first may be empty, and the second glued to the "/".
+        if (pos.glue || (!pos.frozen && /^[\x00-\x20]*[\\/]$/.test(pos.prefix))) { tracker.s.glue = true; return 'urlrel'; }
         return 'html';
       }
       return 'html';
@@ -473,6 +483,8 @@ export async function compileTemplate(source, { name = 'template', resolvePartia
       tracker.restore(mainEnd);
       tracker.s.prefix = commonPrefix(mainEnd.prefix, elseEnd.prefix);
       tracker.s.frozen = mainEnd.frozen || elseEnd.frozen;
+      // Branches that wrote different text leave the start of the value unknown: a lone "/" may or may not be there.
+      tracker.s.glue = mainEnd.glue || elseEnd.glue || mainEnd.prefix !== elseEnd.prefix;
       current = open.length ? (open[open.length - 1].branch === 'else' ? open[open.length - 1].node.else : open[open.length - 1].type === 'each' ? open[open.length - 1].node.body : open[open.length - 1].node.then) : root.nodes;
       continue;
     }
