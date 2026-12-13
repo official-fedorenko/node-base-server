@@ -40,6 +40,7 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
   let shuttingDown = false;
   let userLoader = null;
   let homeHandler = null;
+  const menuProviders = [];
   const fallbackHandlers = [];
   let active = 0; // requests currently being handled
   let idleWaiters = [];
@@ -77,6 +78,12 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
     addFallbackHandler(fn) { if (typeof fn !== 'function') throw new TypeError('addFallbackHandler: a function is required'); fallbackHandlers.push(fn); },
     /** Paths of all registered routes (the pages module refuses slugs that would shadow them). */
     routePaths: () => router.routes().map((r) => r.path),
+    /**
+     * Site menu: fn(req) returns an array (or a promise of one) of { title, url }. app.render passes the merged list to
+     * the templates of the site area as `menu` ({ title, url, current }): at most 12 items, title plain text up to 60
+     * characters, url a relative path or an http(s) address. A failing provider is logged and skipped.
+     */
+    addMenuProvider(fn) { if (typeof fn !== 'function') throw new TypeError('addMenuProvider: a function is required'); menuProviders.push(fn); },
     /** Extra links of the admin menu, added by modules: items { href: '/admin/x', key: 'dictionary.key' }. */
     adminLinks: [],
     addSitemapProvider(fn) { if (typeof fn !== 'function') throw new TypeError('addSitemapProvider: a function is required'); sitemapProviders.push(fn); },
@@ -134,6 +141,30 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
    * Sends an HTML page: template view with context data (title and description go into {{head}}).
    * lang, siteUrl and langs (for the switcher: code, url, current) are added to the context.
    */
+  const MENU_MAX = 12;
+  const menuUrlOk = (u) => {
+    if (typeof u !== 'string' || u.length > 500 || /[\x00-\x20\x7f\\]/.test(u)) return false;
+    if (u.startsWith('/')) return !u.startsWith('//');
+    try { const p = new URL(u).protocol; return p === 'http:' || p === 'https:'; } catch { return false; }
+  };
+  async function collectMenu(req, path) {
+    const out = [];
+    for (const fn of menuProviders) {
+      try {
+        const items = await fn(req);
+        for (const it of Array.isArray(items) ? items : []) {
+          if (out.length >= MENU_MAX) break;
+          const title = typeof it?.title === 'string' ? it.title.replace(/[\x00-\x1f\x7f]/g, ' ').trim() : '';
+          if (!title || title.length > 60 || !menuUrlOk(it.url)) continue;
+          out.push({ title, url: it.url, current: it.url === path || it.url === localizedPath(config, req.lang, path) });
+        }
+      } catch (err) {
+        log.error(`Menu provider failed: ${err?.message ?? err}`);
+      }
+    }
+    return out;
+  }
+
   app.render = async (req, res, view, data = {}, { status = 200 } = {}) => {
     const opts = req.route?.options ?? {};
     const localized = opts.lang !== false;
@@ -145,6 +176,7 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
       siteUrl: config.siteUrl,
       siteName: config.siteName,
       viewer: await (async () => { const u = await app.getUser(req); return u ? { login: u.login, isAdmin: u.role === 'admin' } : null; })(),
+      menu: (opts.area ?? 'site') === 'site' ? await collectMenu(req, path) : [],
       langs: config.multiLang && localized ? langs.map((code) => ({ code, url: localizedPath(config, code, path), current: code === req.lang })) : [],
     };
     const head = buildHead(config, { lang: req.lang, path, title: data.title, description: data.description, langs: opts.langs, localized });

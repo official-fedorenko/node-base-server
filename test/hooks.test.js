@@ -94,3 +94,25 @@ test('the home handler takes over / (language prefixed) when it returns true', a
   assert.deepEqual(JSON.parse((await call(port, '/ru')).text), { home: 'custom', lang: 'ru' });
   assert.equal((await call(port, '/')).status, 302, 'the redirect of / is unchanged');
 });
+
+test('menu providers: merged, validated, limited, current marked, failures isolated', async () => {
+  const { a, port: p } = await start({ LANGS: 'en,ru' });
+  const views = join(root, 'views');
+  mkdirSync(join(views, 'layouts'), { recursive: true });
+  writeFileSync(join(views, 'm.html'), '{{#each menu}}[{{title}}|{{url}}|{{#if current}}here{{/if}}]{{/each}}');
+  a.router.get('/m', (req, res) => a.render(req, res, 'm', {}));
+  a.router.get('/adm', (req, res) => a.render(req, res, 'm', {}), { lang: false, area: 'admin' });
+  a.addMenuProvider(() => [{ title: 'About', url: '/en/m' }, { title: 'Home', url: '/en' }, { title: 'Bad', url: 'javascript:alert(1)' }, { title: 'Bad2', url: '//evil.example' }, { title: 'x'.repeat(61), url: '/x' }, { title: '', url: '/y' }, { title: 'Ext', url: 'https://example.com/z' }, null]);
+  a.addMenuProvider(() => { throw new Error('provider broke'); });
+  a.addMenuProvider(async () => Array.from({ length: 20 }, (_, i) => ({ title: `T${i}`, url: `/en/t${i}` })));
+  a.addMenuProvider('x' === 'y' ? null : async () => 'not an array');
+  try {
+    const html = (await call(p, '/en/m')).text;
+    assert.ok(html.startsWith('[About|/en/m|here][Home|/en|][Ext|https://example.com/z|]'), html);
+    assert.equal((html.match(/\[/g) ?? []).length, 12, 'at most 12');
+    assert.ok(!/Bad|evil|javascript/.test(html));
+    assert.ok(html.includes('[T8|'), 'later providers fill the rest');
+    assert.equal((await call(p, '/adm')).text, '', 'no menu outside the site area');
+  } finally { await a.close({ grace: 100 }); }
+  assert.throws(() => app.addMenuProvider('x'), TypeError);
+});

@@ -9,10 +9,13 @@
 <header class="bar">
 <div class="wrap bar-in">
 <a class="brand" href="/">{{siteName}}</a>
+{{#if menu}}
+<nav class="site-menu" aria-label="{{t 'site.menu'}}">{{#each menu}}<a href="{{url}}"{{#if current}} aria-current="page"{{/if}}>{{title}}</a>{{/each}}</nav>
+{{/if}}
 <nav class="bar-nav" aria-label="{{siteName}}">
 {{#if langs}}<span class="langs">{{#each langs}}<a href="{{url}}"{{#if current}} aria-current="true"{{/if}}>{{code}}</a>{{/each}}</span>{{/if}}
 {{#if viewer}}
-{{#if viewer.isAdmin}}<a href="/admin">{{t 'site.admin'}}</a>{{/if}}
+{{#if viewer.isAdmin}}<a class="secondary" href="/admin">{{t 'site.admin'}}</a>{{/if}}
 <form method="post" action="/logout" class="inline"><button type="submit" class="link">{{t 'site.logout'}}</button></form>
 {{else}}
 <a class="button small" href="/login">{{t 'site.login'}}</a>

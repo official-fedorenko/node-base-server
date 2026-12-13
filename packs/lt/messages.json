@@ -172,6 +172,7 @@
   "pages.shadowed": "uždengtas: šį adresą dabar naudoja maršrutas arba kalbos kodas, puslapis nepasiekiamas",
   "pages.reload_hint": "Pasirinkę kitą šabloną, paspauskite mygtuką: bus parodyti to šablono laukai, o įvesta reikšmė išliks laukams tokiais pačiais pavadinimais. Kol nepaspausite „Išsaugoti“, niekas nesaugoma.",
   "pages.msg.reloaded": "Laukai atnaujinti pagal pasirinktą šabloną. Kol kas nieko neišsaugota.",
+  "site.menu": "Svetainės meniu",
   "site.login": "Prisijungti",
   "site.logout": "Atsijungti",
   "site.admin": "Administravimas",
@@ -186,5 +187,13 @@
   "home.f3.text": "Anglų kalba įtaisyta. Kitas kalbas pridėkite paketais iš administravimo arba iš GitHub.",
   "home.cta.title": "Pritaikykite sau",
   "home.cta.text": "Administravime atidarykite „Puslapiai“ ir sukurkite pradžios puslapį: šis tekstas bus pakeistas jūsų.",
-  "site.close": "Uždaryti"
+  "site.close": "Uždaryti",
+  "pages.col.menu": "Meniu",
+  "pages.in_menu": "meniu",
+  "pages.field.show_in_menu": "Rodyti svetainės meniu",
+  "pages.field.menu_order": "Tvarka meniu (0-999)",
+  "pages.field.menu_title": "Pavadinimas meniu",
+  "pages.field.menu_hint": "Meniu rodomi tos pačios kalbos paskelbti puslapiai: pagal tvarką, tada pagal pavadinimą. Pavadinimas neprivalomas: jei tuščias, naudojamas puslapio pavadinimas.",
+  "pages.msg.bad_menu_order": "Tvarka meniu turi būti sveikasis skaičius nuo 0 iki 999.",
+  "pages.msg.menu_title_long": "Pavadinimas meniu per ilgas (daugiausia 60 simbolių)."
 }

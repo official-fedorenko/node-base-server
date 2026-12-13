@@ -85,8 +85,18 @@ th { color: var(--muted); font-weight: 600; font-size: .8rem; text-transform: up
 
 @media (max-width: 34rem) {
   .bar-nav { gap: .7rem; }
-  .bar-nav > a:not(.button) { display: none; }
+  .bar-nav > a.secondary { display: none; }
+  /* The menu stays reachable without JavaScript: it moves to its own scrollable row under the brand. */
+  .bar-in { flex-wrap: wrap; row-gap: 0; }
+  .site-menu { order: 3; flex: 0 0 100%; overflow-x: auto; padding-bottom: .5rem; }
 }
+
+/* Site menu (pages module and other menu providers) */
+.site-menu { display: flex; flex-wrap: nowrap; gap: .25rem; margin-right: auto; margin-left: 1.25rem; }
+.site-menu a { color: var(--fg); text-decoration: none; font-weight: 550; padding: .35rem .65rem; border-radius: var(--radius); white-space: nowrap; }
+.site-menu a:hover { color: var(--accent); background: var(--soft); }
+.site-menu a[aria-current="page"] { color: var(--accent); background: var(--soft); box-shadow: inset 0 -2px 0 var(--accent); }
+@media (max-width: 34rem) { .site-menu { margin-left: 0; } }
 
 /* small alignment fixes */
 .cta .actions { margin-top: 1.5rem; }

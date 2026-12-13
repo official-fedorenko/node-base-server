@@ -135,6 +135,8 @@ A theme may declare page templates in `theme.json`: `"pages": {"templates": {"ho
 
 Slug changes do not create redirects, and the core sets no Content-Security-Policy: `html` fields are trusted admin-only content.
 
+Site menu: `app.addMenuProvider(fn)` where `fn(req)` returns (or resolves to) a list of `{title, url}`. `app.render` merges the lists of all providers into `menu` for templates of the site area (an empty list elsewhere): at most 12 items, `title` plain text up to 60 characters, `url` a relative path or an http(s) address, anything else is dropped; a provider that throws is logged and skipped. Each item gets `current` when its url is the request path or its language-prefixed form. The stock `base.html` shows it in the header (on narrow screens it moves to its own row, no JavaScript); the `pages` module supplies the items.
+
 The `pages` module (a separate repository, installed with `node setup.js add`) stores pages in SQLite and edits them at `/admin/pages`; see its README. The core hooks it uses, open to any module: `app.setHomeHandler(fn)` (`fn(req, res)` returns true if it sent the home page, otherwise the stock one is shown), `app.addFallbackHandler(fn)` (asked for GET and HEAD requests that matched no route and no static file, only on prefixed paths, or on any path with one language; returns true if it answered; a top-level `/:slug` route is deliberately not used because it would also take files of `public/` and redirect unknown unprefixed paths), `app.routePaths()` and `app.adminLinks` (items `{href, key}` with a dictionary key; shown in the admin menu after the built-in links).
 
 ### Notifications (toasts)
