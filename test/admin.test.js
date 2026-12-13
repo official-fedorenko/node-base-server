@@ -236,6 +236,10 @@ test('themes: the page, selecting a theme (applies at once), bad choices, admin 
   assert.match(page.text, /Dark \(dark\)/);
   assert.match(page.text, /\/themes\/default\/admin\.css/, 'the admin pages use the stylesheet of the admin theme');
 
+  // The page's own forms carry the right area for each theme.
+  const forms = [...page.text.matchAll(/name="area" value="([^"]*)"><input type="hidden" name="name" value="([^"]*)"/g)].map((m) => `${m[1]}:${m[2]}`);
+  assert.deepEqual(forms.sort(), ['admin:dark', 'site:dark']);
+
   const login = await call('/login');
   assert.match(login.text, /\/themes\/default\/site\.css/);
   assert.equal((await post('/admin/themes/use', admin, { area: 'site', name: 'dark' })).headers.location, '/admin/themes?msg=theme_set');

@@ -10,7 +10,7 @@ export function registerThemes(app, { render, back, opts }) {
       areas.push({
         area,
         label: app.t(req.lang, `admin.themes.${area}`),
-        options: themes.list().filter((t) => t.kinds.includes(area)).map((t) => ({ name: t.name, title: t.title, version: t.version, current: t.name === active?.name })),
+        options: themes.list().filter((t) => t.kinds.includes(area)).map((t) => ({ area, name: t.name, title: t.title, version: t.version, current: t.name === active?.name })),
       });
     }
     return render(req, res, 'admin/themes', { areas });
