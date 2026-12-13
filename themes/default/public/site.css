@@ -46,6 +46,8 @@ a { color: var(--accent); text-underline-offset: .15em; }
 .button:hover, button:hover { filter: brightness(1.08); }
 .button:active, button:active { transform: translateY(1px); }
 .button.small { padding: .3rem .85rem; font-size: .9rem; }
+.button.ghost, button.button.ghost { background: transparent; color: var(--fg); border-color: var(--line); }
+.button.ghost:hover, button.button.ghost:hover { background: var(--soft); border-color: var(--muted); filter: none; }
 .button.big { padding: .8rem 1.6rem; font-size: 1.05rem; border-radius: 10px; }
 .button.light { background: var(--accent-fg); color: var(--accent-2); border-color: var(--accent-fg); }
 button.link { background: none; border: 0; padding: 0; color: var(--fg); font-weight: 550; }
@@ -92,7 +94,6 @@ th { color: var(--muted); font-weight: 600; font-size: .8rem; text-transform: up
 
 @media (max-width: 34rem) {
   .bar-nav { gap: .7rem; }
-  .bar-nav > a.secondary { display: none; }
   /* The menu stays reachable without JavaScript: it moves to its own scrollable row under the brand. */
   .bar-in { flex-wrap: wrap; row-gap: 0; }
   .site-menu { order: 3; flex: 0 0 100%; overflow-x: auto; padding-bottom: .5rem; }

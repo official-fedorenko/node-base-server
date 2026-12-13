@@ -18,8 +18,8 @@ body.nav-closed .side { margin-left: -15rem; visibility: hidden; }
 .side .menu a { display: block; padding: .5rem .8rem; border-radius: var(--radius-s); color: var(--fg); text-decoration: none; font-weight: 550; font-size: .95rem; }
 .side .menu a:hover { background: var(--soft); }
 .side .menu a[aria-current] { background: var(--accent-soft); color: var(--accent); }
-.side-foot { display: flex; flex-direction: column; gap: .6rem; padding-top: .8rem; border-top: 1px solid var(--line); }
-.side-foot form { margin: 0; display: flex; gap: .25rem; }
+.side-foot { display: flex; flex-direction: column; align-items: center; gap: .6rem; padding-top: .8rem; border-top: 1px solid var(--line); }
+.side-foot form { margin: 0; display: flex; justify-content: center; gap: .25rem; }
 .side-foot button { margin: 0; padding: .35rem .8rem; font-size: .85rem; background: transparent; color: var(--fg); border-color: var(--line); font-weight: 550; }
 .side-foot button:hover { background: var(--soft); filter: none; }
 .side-foot button[aria-current] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-soft); opacity: 1; }

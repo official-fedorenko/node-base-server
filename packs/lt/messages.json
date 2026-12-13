@@ -228,5 +228,6 @@
   "auth.account.session_expires": "Baigiasi",
   "auth.account.this_device": "Šis įrenginys",
   "auth.account.sessions_revoke": "Atsijungti visur kitur",
-  "auth.account.sessions_revoked": "Atsijungta visuose kituose įrenginiuose."
+  "auth.account.sessions_revoked": "Atsijungta visuose kituose įrenginiuose.",
+  "site.account": "Kabinetas"
 }

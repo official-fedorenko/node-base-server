@@ -207,7 +207,7 @@ test('account: guest is redirected to login, user sees summary, noindex, header 
   assert.match(r.text, /My account/);
   assert.match(r.text, /<dd>acc1<\/dd>/);
   assert.match(r.text, /<dd>user<\/dd>/);
-  assert.match(r.text, /href="\/account">acc1</, 'header link');
+  assert.match(r.text, /href="\/account">Account</, 'header link');
   assert.match(r.headers['x-robots-tag'], /noindex/);
   assert.match(r.text, /This device/);
   assert.doesNotMatch(r.text, /Sign out everywhere else/, 'no other sessions yet');

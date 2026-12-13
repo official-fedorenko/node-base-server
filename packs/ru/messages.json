@@ -228,5 +228,6 @@
   "auth.account.session_expires": "Истекает",
   "auth.account.this_device": "Это устройство",
   "auth.account.sessions_revoke": "Выйти на всех остальных устройствах",
-  "auth.account.sessions_revoked": "Выполнен выход на всех остальных устройствах."
+  "auth.account.sessions_revoked": "Выполнен выход на всех остальных устройствах.",
+  "site.account": "Кабинет"
 }

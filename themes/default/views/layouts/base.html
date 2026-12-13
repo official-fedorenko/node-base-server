@@ -16,9 +16,9 @@
 {{#if langs}}<span class="langs">{{#each langs}}<a href="{{url}}"{{#if current}} aria-current="true"{{/if}}>{{code}}</a>{{/each}}</span>{{/if}}
 {{> mode-switch}}
 {{#if viewer}}
-{{#if viewer.isAdmin}}<a class="secondary" href="/admin">{{t 'site.admin'}}</a>{{/if}}
-<a href="/account">{{viewer.login}}</a>
-<form method="post" action="/logout" class="inline"><button type="submit" class="link">{{t 'site.logout'}}</button></form>
+{{#if viewer.isAdmin}}<a class="button small ghost" href="/admin">{{t 'site.admin'}}</a>{{/if}}
+<a class="button small ghost" href="/account">{{t 'site.account'}}</a>
+<form method="post" action="/logout" class="inline"><button type="submit" class="button small ghost">{{t 'site.logout'}}</button></form>
 {{else}}
 <a class="button small" href="/login">{{t 'site.login'}}</a>
 {{/if}}

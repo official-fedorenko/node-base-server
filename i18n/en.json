@@ -21,5 +21,6 @@
   "site.close": "Close",
   "site.mode.light": "Light",
   "site.mode.dark": "Dark",
-  "site.mode.auto": "Auto"
+  "site.mode.auto": "Auto",
+  "site.account": "Account"
 }
