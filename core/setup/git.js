@@ -16,12 +16,24 @@ function cleanEnv() {
   return Object.fromEntries(Object.entries(process.env).filter(([k]) => ENV_ALLOW.has(k.toLowerCase())));
 }
 
+/**
+ * Kills the child and everything it started (git-remote-https, npm's scripts...). A plain child.kill() leaves the
+ * grandchildren running: on Windows taskkill /T walks the tree, elsewhere the child leads its own process group.
+ */
+export function killTree(child) {
+  if (!child.pid) return;
+  try {
+    if (process.platform === 'win32') spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => child.kill());
+    else process.kill(-child.pid, 'SIGKILL');
+  } catch { child.kill(); }
+}
+
 function run(cmd, args, { cwd, timeout = 120_000, env = {} } = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { cwd, shell: false, windowsHide: true, env: { ...cleanEnv(), GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', ...env } });
+    const child = spawn(cmd, args, { cwd, shell: false, windowsHide: true, detached: process.platform !== 'win32', env: { ...cleanEnv(), GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', ...env } });
     let stdout = '';
     let stderr = '';
-    const timer = setTimeout(() => { child.kill(); reject(new Error(`${cmd} did not finish within ${timeout / 1000} s`)); }, timeout);
+    const timer = setTimeout(() => { killTree(child); reject(new Error(`${cmd} did not finish within ${timeout / 1000} s`)); }, timeout);
     child.stdout.on('data', (c) => { if (stdout.length < MAX_OUTPUT) stdout += c; });
     child.stderr.on('data', (c) => { if (stderr.length < MAX_OUTPUT) stderr += c; });
     child.on('error', (e) => { clearTimeout(timer); reject(new Error(e.code === 'ENOENT' ? `${cmd}: program not found, install it` : e.message)); });
