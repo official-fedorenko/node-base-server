@@ -1,6 +1,6 @@
 // In-memory login attempt limit (reset on restart). There is no account lockout:
-// otherwise someone else's account could be locked. Instead there is a per-login queue: each further failure
-// pushes back the time when the login accepts the next attempt, and parallel requests join that queue.
+// otherwise someone else's account could be locked. Instead there is a per-(address, login) queue: each further failure
+// pushes back the time when that pair accepts the next attempt, and parallel requests join that queue.
 // An attempt counts as a failure right on entry; the login handler declares success explicitly (succeed()).
 import { isIP } from 'node:net';
 import { HttpError } from './errors.js';
@@ -56,7 +56,9 @@ export function createLoginLimiter({
       return {
         /** After reading the body: waits its turn for the login. */
         async login(name) {
-          const key = String(name ?? '').trim().toLowerCase().slice(0, 100);
+          // Keyed by (address, login): a delay keyed by the login alone lets anyone from anywhere keep
+          // someone else's login permanently slowed, which is a lockout in all but name.
+          const key = `${ipKey(ip)}|${String(name ?? '').trim().toLowerCase().slice(0, 100)}`;
           const t2 = now();
           le = touch(logins, key, t2, () => ({ n: 0, at: t2, nextAt: 0 }));
           const start = Math.max(t2, le.nextAt);

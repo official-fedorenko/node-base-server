@@ -202,7 +202,9 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
     ctx.hasModes = switchable;
     ctx.modes = switchable ? [...MODES, 'auto'].map((value) => ({ value, label: app.t(req.lang, `site.mode.${value}`), current: value === ctx.mode })) : [];
     ctx.modeNext = ((req.url ?? '/').split('?')[0]) || '/';
-    if (switchable) res.setHeader('Vary', 'Cookie');
+    // A page carrying the viewer's login and buttons must never be served from a shared cache to someone else.
+    if (switchable || ctx.viewer) res.setHeader('Vary', 'Cookie');
+    if (ctx.viewer && !res.hasHeader('Cache-Control')) res.setHeader('Cache-Control', 'private');
     const links = theme ? theme.styles[opts.area ?? 'site'].map((f) => `<link rel="stylesheet" href="/themes/${theme.name}/${f}">`).join('\n') : '';
     const html = await views.render(view, ctx, { t: (key, params) => app.t(req.lang, key, params), head: links ? `${head}\n${links}` : head }, themes.viewDirs(theme));
     const body = Buffer.from(html, 'utf8');

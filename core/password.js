@@ -81,7 +81,8 @@ export function createPasswordHasher({ log2N = 17, r = 8, p = 1, concurrency = 2
   return api;
 
   async function dummyParsed() {
-    dummy ??= api.hash(randomBytes(12).toString('hex')).then(parse);
+    // A failed first hash (queue full, error) must not be cached, or every later lookup of a missing user would fail.
+    dummy ??= api.hash(randomBytes(12).toString('hex')).then(parse).catch((e) => { dummy = null; throw e; });
     return dummy;
   }
 

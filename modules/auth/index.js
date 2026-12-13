@@ -112,12 +112,16 @@ export default async function register(app) {
       res.setHeader('Retry-After', String(Math.max(1, Math.ceil((FAIL_WINDOW_MS - (Date.now() - f.at)) / 1000))));
       return accountFail(req, res, 'account_throttled', 429);
     }
+    // The attempt is reserved before the slow scrypt check: counting after it would let a burst of parallel
+    // requests all pass the throttle above. A correct password gives the attempt back.
+    fails.set(req.user.id, { n: (f?.n ?? 0) + 1, at: Date.now() });
     const row = await db.sqlite.get('SELECT password_hash FROM users WHERE id = ?', [req.user.id]);
     if (typeof current !== 'string' || !row || !(await app.verifyPassword(current, row.password_hash))) {
-      const e = failState(req.user.id) ?? { n: 0, at: 0 };
-      fails.set(req.user.id, { n: e.n + 1, at: Date.now() });
       return accountFail(req, res, 'account_current', 401);
     }
+    const now = failState(req.user.id);
+    if (now && now.n > 1) fails.set(req.user.id, { n: now.n - 1, at: now.at });
+    else fails.delete(req.user.id);
     const problem = passwordProblem(password);
     if (problem) return accountFail(req, res, `password_${problem}`, 422);
     if (password2 !== password) return accountFail(req, res, 'password_mismatch', 422);

@@ -72,11 +72,14 @@ test('login limit: parallel attempts for one login line up in a queue, no lockou
   const lim = createLoginLimiter({ ipMax: 1000, loginFree: 0, delayStep: 30, delayMax: 30, maxWait: 10_000 });
   const s = Date.now();
   const done = [];
-  await Promise.all(Array.from({ length: 6 }, (_, i) => lim.begin('7.7.7.' + i).login('victim').then(() => done.push(Date.now() - s))));
+  await Promise.all(Array.from({ length: 6 }, (_, i) => lim.begin('7.7.7.7').login('victim').then(() => done.push(Date.now() - s))));
   assert.ok(Math.max(...done) >= 120, 'six attempts spread out over time: ' + done);
-  await lim.begin('8.8.8.8').login('victim'); // the legitimate user does not get 429
+  // The legitimate user (another address) is neither delayed nor refused by the attacker's queue.
+  const t0 = Date.now();
+  await lim.begin('8.8.8.8').login('victim');
+  assert.ok(Date.now() - t0 < 25, 'delay is per (address, login)');
   const q = createLoginLimiter({ ipMax: 1000, loginFree: 0, delayStep: 100, delayMax: 100, maxWait: 150 });
-  const res = await Promise.allSettled(Array.from({ length: 6 }, (_, i) => q.begin('6.6.6.' + i).login('v')));
+  const res = await Promise.allSettled(Array.from({ length: 6 }, (_, i) => q.begin('6.6.6.6').login('v')));
   assert.ok(res.some((r) => r.status === 'rejected' && r.reason.status === 429), 'queue longer than maxWait: 429');
 });
 

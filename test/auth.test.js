@@ -197,6 +197,16 @@ const mkUser = async (login, password = 'long-enough-1') => {
 const signIn = async (login, password) => sid(await call('/login', { method: 'POST', form: { login, password }, headers: ip() }));
 const cookieOf = (r, name) => (r.headers['set-cookie'] ?? []).find((c) => c.startsWith(`${name}=`))?.split(';')[0];
 
+test('a public page shown to a signed-in user is private to caches; a guest gets no such header', async () => {
+  const c = await mkUser('cache1');
+  const home = (await call('/')).headers.location ?? '/';
+  const me = await call(home, { headers: { Cookie: c } });
+  assert.equal(me.status, 200);
+  assert.equal(me.headers['cache-control'], 'private');
+  assert.match(me.headers.vary, /Cookie/);
+  assert.equal((await call(home)).headers['cache-control'], undefined);
+});
+
 test('account: guest is redirected to login, user sees summary, noindex, header link', async () => {
   const g = await call('/account');
   assert.equal(g.status, 302);
