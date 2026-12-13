@@ -88,3 +88,17 @@ test('the shipped themes: default declares home and page and both colour modes',
   assert.deepEqual(themes.get('default').modes, ['light', 'dark']);
   assert.ok(readFileSync(join(REPO, 'themes', 'default', 'views', 'pages', 'home.html'), 'utf8').includes('fields.hero_title'));
 });
+
+test('a page template whose view file does not exist is reported in the log; the theme still loads', () => {
+  const p = root({
+    'a/theme.json': meta('a', pagesOf({ x: tpl({ view: 'pages/nowhere' }), ok: tpl({ view: 'pages/here' }) })),
+    'a/views/pages/here.html': 'here',
+  });
+  try {
+    const warnings = [];
+    const themes = scanThemes(p.dir, { warn: (m) => warnings.push(m) });
+    assert.ok(themes.has('a'));
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /page template "x" uses the view "pages\/nowhere"/);
+  } finally { p.done(); }
+});

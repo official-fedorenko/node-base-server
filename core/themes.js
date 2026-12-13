@@ -102,6 +102,17 @@ export function scanThemes(root, log) {
     if (!NAME_RE.test(name) || !existsSync(join(root, name)) || !statSync(join(root, name)).isDirectory()) continue;
     try { themes.set(name, readTheme(root, name)); } catch (err) { log?.warn?.(`Theme "${name}" skipped: ${err.message}`); }
   }
+  // A declared page template whose view file is nowhere (neither in the theme nor in the default theme) renders as
+  // a 404 for that page: the theme still loads, but say so in the log.
+  const base = themes.get(DEFAULT_THEME);
+  for (const theme of themes.values()) {
+    for (const tpl of Object.values(theme.pages?.templates ?? {})) {
+      const file = `${tpl.view}.html`;
+      if (!existsSync(join(theme.viewsDir, file)) && !(base && existsSync(join(base.viewsDir, file)))) {
+        log?.warn?.(`Theme "${theme.name}": page template "${tpl.key}" uses the view "${tpl.view}", which does not exist`);
+      }
+    }
+  }
   return themes;
 }
 
