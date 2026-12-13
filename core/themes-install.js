@@ -133,6 +133,7 @@ function checkThemeHtml(text, rel) {
       if (name.startsWith('on')) fail(`${rel}: event attributes (${name}=) are not allowed in templates of an installed theme`);
       if (tag === 'meta' && name === 'http-equiv') fail(`${rel}: <meta http-equiv> is not allowed in templates of an installed theme`);
       if (name === 'srcset' || name === 'imagesrcset') fail(`${rel}: ${name} is not allowed in templates of an installed theme`);
+      if (name === 'style' && /javascript\s*:|expression\s*\(|@import|url\(\s*['"]?\s*(?:https?:)?\/\//i.test(value)) fail(`${rel}: this style attribute is not allowed in templates of an installed theme`);
       if (name === 'srcdoc') fail(`${rel}: srcdoc is not allowed in templates of an installed theme`);
       if (URL_ATTRS.has(name) || name === 'xlink:href') {
         const literal = value.replace(/\{\{[^}]*\}\}/g, '');
