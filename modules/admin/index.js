@@ -15,12 +15,8 @@ export default async function register(app) {
   const opts = { lang: false, roles: ['admin'], area: 'admin' };
 
   const render = (req, res, view, data = {}) => {
-    const code = MESSAGES.has(req.query.msg) ? req.query.msg : null;
     return app.render(req, res, view, {
       title: app.t(req.lang, `admin.${view.split('/')[1]}.title`),
-      message: code ? app.t(req.lang, `admin.msg.${code}`) : '',
-      messageOk: OK_MESSAGES.has(code),
-      messageBad: code !== null && !OK_MESSAGES.has(code),
       me: req.user,
       // The language switcher of the admin pages (these pages have no language prefix: the choice is a cookie).
       uiLangs: app.config.langs.map((c) => ({ code: c, current: c === req.lang })),
@@ -31,7 +27,12 @@ export default async function register(app) {
       ...data,
     });
   };
-  const back = (res, to, msg) => res.redirect(`${to}?msg=${msg}`, 303);
+  // The outcome goes to the next page as a notification (res.flash, see core/flash.js); the address stays clean.
+  const back = (res, to, code) => {
+    if (!MESSAGES.has(code)) throw new Error(`admin: unknown message code "${code}"`);
+    res.flash(OK_MESSAGES.has(code) ? 'ok' : 'error', `admin.msg.${code}`);
+    res.redirect(to, 303);
+  };
 
   /** User change: apply(tx, user) returns null on success or a refusal code. All in one transaction. */
   async function changeUser(req, res, action, { guardSelf = true, apply, details }) {
