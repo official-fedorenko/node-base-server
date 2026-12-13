@@ -142,6 +142,7 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
       lang: req.lang,
       siteUrl: config.siteUrl,
       siteName: config.siteName,
+      viewer: await (async () => { const u = await app.getUser(req); return u ? { login: u.login, isAdmin: u.role === 'admin' } : null; })(),
       langs: config.multiLang && localized ? langs.map((code) => ({ code, url: localizedPath(config, code, path), current: code === req.lang })) : [],
     };
     const head = buildHead(config, { lang: req.lang, path, title: data.title, description: data.description, langs: opts.langs, localized });
@@ -209,8 +210,7 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
   // --- stock home page (replace it in a project) ----------------------------------------------
   router.get('/', async (req, res) => {
     if (homeHandler && await homeHandler(req, res)) return;
-    const user = await app.getUser(req);
-    await app.render(req, res, 'home', { title: app.t(req.lang, 'home.title'), user: Boolean(user) });
+    await app.render(req, res, 'home', { title: app.t(req.lang, 'home.title') });
   }, { public: true });
 
   // --- request handling ----------------------------------------------------------------------

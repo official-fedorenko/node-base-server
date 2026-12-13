@@ -2,25 +2,139 @@
   "name": "default",
   "title": "Default",
   "version": "1.0.0",
-  "kind": ["site", "admin"],
-  "styles": { "site": ["site.css"], "admin": ["admin.css"] },
+  "kind": [
+    "site",
+    "admin"
+  ],
+  "styles": {
+    "site": [
+      "site.css"
+    ],
+    "admin": [
+      "admin.css"
+    ]
+  },
   "pages": {
     "templates": {
       "home": {
-        "title": { "en": "Home page" },
+        "title": {
+          "en": "Home page"
+        },
         "view": "pages/home",
         "fields": [
-          { "name": "hero_title", "type": "text", "label": { "en": "Heading" } },
-          { "name": "hero_text", "type": "textarea", "label": { "en": "Intro text" } },
-          { "name": "button_text", "type": "text", "label": { "en": "Button text" } },
-          { "name": "button_url", "type": "url", "label": { "en": "Button link" } }
+          {
+            "name": "hero_title",
+            "type": "text",
+            "label": {
+              "en": "Heading"
+            }
+          },
+          {
+            "name": "hero_text",
+            "type": "textarea",
+            "label": {
+              "en": "Intro text"
+            }
+          },
+          {
+            "name": "button_text",
+            "type": "text",
+            "label": {
+              "en": "Button text"
+            }
+          },
+          {
+            "name": "button_url",
+            "type": "url",
+            "label": {
+              "en": "Button link"
+            }
+          },
+          {
+            "name": "f1_title",
+            "type": "text",
+            "label": {
+              "en": "Block 1: title"
+            }
+          },
+          {
+            "name": "f1_text",
+            "type": "textarea",
+            "label": {
+              "en": "Block 1: text"
+            }
+          },
+          {
+            "name": "f2_title",
+            "type": "text",
+            "label": {
+              "en": "Block 2: title"
+            }
+          },
+          {
+            "name": "f2_text",
+            "type": "textarea",
+            "label": {
+              "en": "Block 2: text"
+            }
+          },
+          {
+            "name": "f3_title",
+            "type": "text",
+            "label": {
+              "en": "Block 3: title"
+            }
+          },
+          {
+            "name": "f3_text",
+            "type": "textarea",
+            "label": {
+              "en": "Block 3: text"
+            }
+          },
+          {
+            "name": "cta_title",
+            "type": "text",
+            "label": {
+              "en": "Closing block: title"
+            }
+          },
+          {
+            "name": "cta_text",
+            "type": "textarea",
+            "label": {
+              "en": "Closing block: text"
+            }
+          },
+          {
+            "name": "cta_button",
+            "type": "text",
+            "label": {
+              "en": "Closing block: button text"
+            }
+          },
+          {
+            "name": "cta_url",
+            "type": "url",
+            "label": {
+              "en": "Closing block: button link"
+            }
+          }
         ]
       },
       "page": {
-        "title": { "en": "Text page" },
+        "title": {
+          "en": "Text page"
+        },
         "view": "pages/page",
         "fields": [
-          { "name": "body", "type": "html", "label": { "en": "Content (HTML)" } }
+          {
+            "name": "body",
+            "type": "html",
+            "label": {
+              "en": "Content (HTML)"
+            }
+          }
         ]
       }
     }

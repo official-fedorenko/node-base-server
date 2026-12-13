@@ -1,6 +1,21 @@
 {{layout 'base'}}
 <section class="hero">
+<div class="wrap">
 <h1>{{t 'home.title'}}</h1>
 <p class="lead">{{t 'home.intro'}}</p>
-<p>{{#if user}}<a class="button" href="/admin">{{t 'home.admin'}}</a>{{else}}<a class="button" href="/login">{{t 'home.login'}}</a>{{/if}}</p>
+<p class="actions">{{#if viewer}}{{#if viewer.isAdmin}}<a class="button big" href="/admin">{{t 'home.admin'}}</a>{{/if}}{{else}}<a class="button big" href="/login">{{t 'home.login'}}</a>{{/if}}</p>
+</div>
+</section>
+<section class="features">
+<div class="wrap grid">
+<article class="card"><h2>{{t 'home.f1.title'}}</h2><p>{{t 'home.f1.text'}}</p></article>
+<article class="card"><h2>{{t 'home.f2.title'}}</h2><p>{{t 'home.f2.text'}}</p></article>
+<article class="card"><h2>{{t 'home.f3.title'}}</h2><p>{{t 'home.f3.text'}}</p></article>
+</div>
+</section>
+<section class="cta">
+<div class="wrap">
+<h2>{{t 'home.cta.title'}}</h2>
+<p>{{t 'home.cta.text'}}</p>
+</div>
 </section>

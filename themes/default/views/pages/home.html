@@ -1,6 +1,26 @@
 {{layout 'base'}}
 <section class="hero">
+<div class="wrap">
 <h1>{{fields.hero_title}}</h1>
 {{#if fields.hero_text}}<p class="lead pre">{{fields.hero_text}}</p>{{/if}}
-{{#if fields.button_url}}<p><a class="button" href="{{fields.button_url}}">{{fields.button_text}}</a></p>{{/if}}
+{{#if fields.button_url}}<p class="actions"><a class="button big" href="{{fields.button_url}}">{{fields.button_text}}</a></p>{{/if}}
+</div>
 </section>
+{{#if fields.f1_title}}
+<section class="features">
+<div class="wrap grid">
+<article class="card"><h2>{{fields.f1_title}}</h2><p class="pre">{{fields.f1_text}}</p></article>
+{{#if fields.f2_title}}<article class="card"><h2>{{fields.f2_title}}</h2><p class="pre">{{fields.f2_text}}</p></article>{{/if}}
+{{#if fields.f3_title}}<article class="card"><h2>{{fields.f3_title}}</h2><p class="pre">{{fields.f3_text}}</p></article>{{/if}}
+</div>
+</section>
+{{/if}}
+{{#if fields.cta_title}}
+<section class="cta">
+<div class="wrap">
+<h2>{{fields.cta_title}}</h2>
+{{#if fields.cta_text}}<p class="pre">{{fields.cta_text}}</p>{{/if}}
+{{#if fields.cta_url}}<p class="actions"><a class="button big light" href="{{fields.cta_url}}">{{fields.cta_button}}</a></p>{{/if}}
+</div>
+</section>
+{{/if}}

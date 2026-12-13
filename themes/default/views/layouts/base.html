@@ -9,12 +9,25 @@
 <header class="bar">
 <div class="wrap bar-in">
 <a class="brand" href="/">{{siteName}}</a>
-<nav class="langs">{{#each langs}}<a href="{{url}}"{{#if current}} aria-current="true"{{/if}}>{{code}}</a>{{/each}}</nav>
+<nav class="bar-nav" aria-label="{{siteName}}">
+{{#if langs}}<span class="langs">{{#each langs}}<a href="{{url}}"{{#if current}} aria-current="true"{{/if}}>{{code}}</a>{{/each}}</span>{{/if}}
+{{#if viewer}}
+{{#if viewer.isAdmin}}<a href="/admin">{{t 'site.admin'}}</a>{{/if}}
+<form method="post" action="/logout" class="inline"><button type="submit" class="link">{{t 'site.logout'}}</button></form>
+{{else}}
+<a class="button small" href="/login">{{t 'site.login'}}</a>
+{{/if}}
+</nav>
 </div>
 </header>
-<main class="wrap">
+<main>
 {{@content}}
 </main>
-<footer class="wrap foot">{{siteName}}</footer>
+<footer class="foot">
+<div class="wrap foot-in">
+<span>{{siteName}}</span>
+<span class="muted">{{t 'site.rights'}}</span>
+</div>
+</footer>
 </body>
 </html>

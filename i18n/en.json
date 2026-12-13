@@ -1,6 +1,20 @@
 {
-  "home.title": "It works",
-  "home.intro": "This is the stock home page of the server. Replace views/home.html and the route in core/app.js with your own.",
+  "site.login": "Sign in",
+  "site.logout": "Sign out",
+  "site.admin": "Admin",
+  "site.admin_panel": "Admin panel",
+  "site.view": "View site",
+  "site.rights": "All rights reserved.",
+  "home.title": "Your site is up and running",
+  "home.intro": "A clean start: sign in, open the admin panel and make this page your own.",
   "home.login": "Sign in",
-  "home.admin": "Open the admin panel"
+  "home.admin": "Open the admin panel",
+  "home.f1.title": "Modules",
+  "home.f1.text": "Add features as modules: files, WebSocket, scheduler, editable pages.",
+  "home.f2.title": "Themes",
+  "home.f2.text": "Change the look of the site and of the admin panel without touching the code.",
+  "home.f3.title": "Languages",
+  "home.f3.text": "English is built in. Add more languages as packs, from the admin or from GitHub.",
+  "home.cta.title": "Make it yours",
+  "home.cta.text": "In the admin open Pages and create a home page: this text is then replaced by yours."
 }

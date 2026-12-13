@@ -83,7 +83,7 @@ test('the shipped themes: default declares home and page, dark inherits them', (
   const themes = scanThemes(join(REPO, 'themes'));
   const def = themes.get('default').pages.templates;
   assert.deepEqual(Object.keys(def), ['home', 'page']);
-  assert.deepEqual(def.home.fields.map((f) => `${f.name}:${f.type}`), ['hero_title:text', 'hero_text:textarea', 'button_text:text', 'button_url:url']);
+  assert.deepEqual(def.home.fields.map((f) => `${f.name}:${f.type}`), ['hero_title:text', 'hero_text:textarea', 'button_text:text', 'button_url:url', 'f1_title:text', 'f1_text:textarea', 'f2_title:text', 'f2_text:textarea', 'f3_title:text', 'f3_text:textarea', 'cta_title:text', 'cta_text:textarea', 'cta_button:text', 'cta_url:url']);
   assert.deepEqual(def.page.fields.map((f) => `${f.name}:${f.type}`), ['body:html']);
   assert.equal(themes.get('dark').pages, null, 'dark does not duplicate the templates');
   assert.ok(readFileSync(join(REPO, 'themes', 'default', 'views', 'pages', 'home.html'), 'utf8').includes('fields.hero_title'));
