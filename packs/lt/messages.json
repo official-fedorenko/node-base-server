@@ -195,5 +195,8 @@
   "pages.field.menu_title": "Pavadinimas meniu",
   "pages.field.menu_hint": "Meniu rodomi tos pačios kalbos paskelbti puslapiai: pagal tvarką, tada pagal pavadinimą. Pavadinimas neprivalomas: jei tuščias, naudojamas puslapio pavadinimas.",
   "pages.msg.bad_menu_order": "Tvarka meniu turi būti sveikasis skaičius nuo 0 iki 999.",
-  "pages.msg.menu_title_long": "Pavadinimas meniu per ilgas (daugiausia 60 simbolių)."
+  "pages.msg.menu_title_long": "Pavadinimas meniu per ilgas (daugiausia 60 simbolių).",
+  "site.mode.light": "Šviesi",
+  "site.mode.dark": "Tamsi",
+  "site.mode.auto": "Auto"
 }

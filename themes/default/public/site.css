@@ -6,13 +6,20 @@
   --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 4px 16px rgba(16, 24, 40, .06);
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
+/* Dark colours: forced by the visitor (data-mode="dark", cookie "mode") or followed from the system (data-mode="auto"). */
+:root[data-mode="dark"] {
+  --bg: #0e1218; --fg: #e8edf3; --muted: #97a3b3; --line: #262e3a; --soft: #151b24; --card: #161d27;
+    --accent: #6c9bff; --accent-2: #3d6fe8; --accent-fg: #0b1220; --accent-soft: #1a2640;
+    --error: #ff6b81; --ok: #5ad27a; --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px rgba(0, 0, 0, .3); color-scheme: dark;
+}
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root[data-mode="auto"], :root:not([data-mode]) {
     --bg: #0e1218; --fg: #e8edf3; --muted: #97a3b3; --line: #262e3a; --soft: #151b24; --card: #161d27;
     --accent: #6c9bff; --accent-2: #3d6fe8; --accent-fg: #0b1220; --accent-soft: #1a2640;
-    --error: #ff6b81; --ok: #5ad27a; --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px rgba(0, 0, 0, .3);
+    --error: #ff6b81; --ok: #5ad27a; --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px rgba(0, 0, 0, .3); color-scheme: dark;
   }
 }
+:root[data-mode="light"] { color-scheme: light; }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.65 var(--font); min-height: 100vh; display: flex; flex-direction: column; }
@@ -115,3 +122,9 @@ button.link { font: inherit; font-weight: 550; line-height: inherit; }
 @keyframes toast-in { from { opacity: 0; transform: translateX(2rem); } to { opacity: 1; transform: none; } }
 @keyframes toast-out { to { opacity: 0; transform: translateX(2rem); visibility: hidden; } }
 @media (prefers-reduced-motion: reduce) { .toast { animation: toast-out .01s linear 7s forwards; } }
+
+/* colour mode switcher (shown when the theme offers both modes) */
+.modes { display: inline-flex; gap: .15rem; padding: .15rem; margin: 0; background: var(--soft); border: 1px solid var(--line); border-radius: 999px; }
+.modes button { margin: 0; padding: .1rem .6rem; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-size: .75rem; font-weight: 650; line-height: 1.6; }
+.modes button:hover { color: var(--fg); filter: none; }
+.modes button[aria-current] { background: var(--card); color: var(--fg); box-shadow: var(--shadow); }

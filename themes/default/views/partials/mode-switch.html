@@ -1,0 +1,3 @@
+{{#if hasModes}}
+<form method="post" action="/mode" class="modes"><input type="hidden" name="next" value="{{modeNext}}">{{#each modes}}<button type="submit" name="mode" value="{{value}}"{{#if current}} aria-current="true"{{/if}}>{{label}}</button>{{/each}}</form>
+{{/if}}

@@ -33,7 +33,7 @@ modules/         pluggable modules
   admin/         minimal admin panel (in the template; module.json, migrations/, views/, i18n/)
 i18n/            core dictionaries (<language>.json; English only: other languages are language packs)
 packs/           language packs shipped with the template (packs/<code>/pack.json, messages.json)
-themes/          themes: themes/<name>/theme.json, views/, public/ (templates and styles only; `default` is stock, `dark` is an example)
+themes/          themes: themes/<name>/theme.json, views/, public/ (templates and styles only; `default` is stock)
 views/           HTML templates (layouts, partials, pages)
 public/          static files (css, js, images)
 data/            SQLite, data/files/ (files module), data/backup/ (the whole directory is in .gitignore)
@@ -218,6 +218,8 @@ Almost all projects are multilingual, so i18n lives in the core.
 ### Themes (core/themes.js)
 
 The look is a theme: `themes/<name>/` with `theme.json` (name = folder, title, version, `kind` site/admin, optional `styles` per area), `views/` and `public/` (served only at `/themes/<name>/`). Never code. Two slots (`theme.site`, `theme.admin` in `settings`), selected in the admin (`/admin/themes`), applied at once; the route option `area: 'admin'` marks admin pages. View lookup: active theme, project `views/`, modules, then the `default` theme (always present, the fallback for a missing choice). Stylesheets declared in `theme.json` are added to `{{head}}` by the core (the template engine forbids substitutions in `<link href>`). Per-user theme choice (a profile page) and installing themes from GitHub are later steps; pages with editable content come as a `pages` module.
+
+Colour modes: `theme.json` may declare `"modes": ["light", "dark"]`; with both, the core sets `data-mode` on `<html>` from the visitor's cookie `mode` (light, dark, auto) and gives the template `hasModes`/`modes`/`modeNext`; the switcher is the partial `mode-switch` posting to the core route `POST /mode`. The visitor picks the mode, the admin picks the theme. There is no separate dark theme.
 
 ### Notifications (core/flash.js)
 

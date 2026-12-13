@@ -1,4 +1,0 @@
-/* Dark theme: the default theme with fixed dark colors. Only the layouts and styles it changes are listed here;
-   every other template comes from the default theme. */
-@import url("/themes/default/site.css");
-:root { --bg: #0d1117; --fg: #e6edf3; --muted: #8b949e; --line: #30363d; --accent: #4c8dff; --accent-fg: #0d1117; --soft: #161b22; --error: #ff6b81; --ok: #56d364; color-scheme: dark; }

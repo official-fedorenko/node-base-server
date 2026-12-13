@@ -9,6 +9,7 @@ import { DEFAULT_BODY_LIMIT, parseBody, readBody, parseForm } from './body.js';
 import { join } from 'node:path';
 import { createViews } from './views.js';
 import { createFlash, collectToasts, FLASH_COOKIE } from './flash.js';
+import { MODES } from './themes.js';
 import { createThemes } from './themes.js';
 import { loadI18n } from './i18n.js';
 import { resolveRequest, localizedPath } from './lang.js';
@@ -191,6 +192,14 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
     ctx.toasts = collectToasts({ flashed, data });
     ctx.message = '';
     const theme = await themes.pick(opts.area ?? 'site');
+    // Colour mode: the visitor's cookie, only for a theme that offers both modes (see theme.json "modes").
+    const switchable = (theme?.modes.length ?? 0) === MODES.length;
+    const wanted = cookieValue(req.headers.cookie, 'mode');
+    ctx.mode = switchable && MODES.includes(wanted) ? wanted : 'auto';
+    ctx.hasModes = switchable;
+    ctx.modes = switchable ? [...MODES, 'auto'].map((value) => ({ value, label: app.t(req.lang, `site.mode.${value}`), current: value === ctx.mode })) : [];
+    ctx.modeNext = ((req.url ?? '/').split('?')[0]) || '/';
+    if (switchable) res.setHeader('Vary', 'Cookie');
     const links = theme ? theme.styles[opts.area ?? 'site'].map((f) => `<link rel="stylesheet" href="/themes/${theme.name}/${f}">`).join('\n') : '';
     const html = await views.render(view, ctx, { t: (key, params) => app.t(req.lang, key, params), head: links ? `${head}\n${links}` : head }, themes.viewDirs(theme));
     const body = Buffer.from(html, 'utf8');
@@ -256,6 +265,17 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
     if (homeHandler && await homeHandler(req, res)) return;
     await app.render(req, res, 'home', { title: app.t(req.lang, 'home.title') });
   }, { public: true });
+
+  // The colour mode switcher: a POST (it sets a cookie) from any page; goes back to the page it came from.
+  const safePath = (p) => p.startsWith('/') && !p.startsWith('//') && p.length <= 500 && !/[\u0000-\u001f\u007f\\]/.test(p);
+  router.post('/mode', (req, res) => {
+    const mode = req.body?.mode;
+    if (mode === 'auto' || MODES.includes(mode)) {
+      res.appendHeader('Set-Cookie', `mode=${mode}; Path=/; Max-Age=31536000; SameSite=Lax${isSecure(req, config) ? '; Secure' : ''}`);
+    }
+    const next = String(req.body?.next ?? '');
+    return res.redirect(safePath(next) ? next : '/', 303);
+  }, { lang: false });
 
   // --- request handling ----------------------------------------------------------------------
   async function handle(req, res) {

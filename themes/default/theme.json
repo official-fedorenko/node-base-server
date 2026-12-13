@@ -6,6 +6,10 @@
     "site",
     "admin"
   ],
+  "modes": [
+    "light",
+    "dark"
+  ],
   "styles": {
     "site": [
       "site.css"

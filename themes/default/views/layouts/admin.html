@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="{{lang}}">
+<html lang="{{lang}}" data-mode="{{mode}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -14,7 +14,7 @@
 <header class="top">
 <button type="button" class="nav-toggle" aria-controls="side" aria-label="{{t 'site.menu'}}"><span></span><span></span><span></span></button>
 <span class="top-title"><strong>{{siteName}}</strong> <span class="badge">{{t 'site.admin_panel'}}</span></span>
-<a href="/" class="top-site">{{t 'site.view'}}</a>
+<span class="top-right">{{> mode-switch}}<a href="/" class="top-site">{{t 'site.view'}}</a></span>
 </header>
 <div class="shell">
 <aside id="side" class="side" aria-label="{{t 'site.menu'}}">

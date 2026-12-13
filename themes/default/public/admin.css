@@ -3,13 +3,12 @@
 body.admin { --max: none; background: var(--soft); }
 body.admin main.wrap { padding-top: 1.25rem; padding-bottom: 3rem; }
 /* Shell: a top bar, a collapsible menu on the left, the page on the right. */
-.top { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: .9rem; min-height: 2.9rem; padding: 0 1rem; background: var(--fg); color: var(--bg); font-size: .9rem; }
-.top a { color: var(--bg); opacity: .8; text-decoration: none; }
+.top { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: .9rem; min-height: 2.9rem; padding: 0 1rem; background: #15191f; color: #fff; font-size: .9rem; }
+.top a { color: #fff; opacity: .8; text-decoration: none; }
 .top a:hover { opacity: 1; }
-.top-site { margin-left: auto; }
 .badge { display: inline-block; margin-left: .4rem; padding: .05rem .55rem; border-radius: 999px; background: var(--accent); color: var(--accent-fg); font-size: .72rem; font-weight: 650; text-transform: uppercase; letter-spacing: .04em; vertical-align: 1px; }
 .nav-toggle { display: inline-flex; flex-direction: column; justify-content: center; gap: 4px; width: 2rem; height: 2rem; margin: 0; padding: 0 .35rem; background: transparent; border: 0; border-radius: var(--radius-s); cursor: pointer; }
-.nav-toggle span { display: block; width: 100%; height: 2px; background: var(--bg); border-radius: 2px; }
+.nav-toggle span { display: block; width: 100%; height: 2px; background: #fff; border-radius: 2px; }
 .nav-toggle:hover { background: rgba(255, 255, 255, .14); filter: none; }
 
 .shell { display: flex; align-items: flex-start; flex: 1; width: 100%; }
@@ -61,3 +60,9 @@ body.admin main > table { width: 100%; }
 body.admin main > p { max-width: 50rem; }
 body.admin main > form { max-width: none; padding: 1rem 1.25rem 1.25rem; }
 body.admin main > h1 { margin-top: 0; }
+
+.top-right { margin-left: auto; display: inline-flex; align-items: center; gap: 1rem; }
+body.admin .top .modes { background: rgba(255, 255, 255, .1); border: 1px solid rgba(255, 255, 255, .18); border-radius: 999px; padding: .15rem; box-shadow: none; }
+.top .modes button { color: #fff; opacity: .7; }
+.top .modes button:hover { opacity: 1; }
+.top .modes button[aria-current] { background: rgba(255, 255, 255, .22); color: #fff; opacity: 1; box-shadow: none; }

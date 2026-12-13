@@ -117,21 +117,22 @@ Dictionaries: `i18n/<language>.json` and `modules/<name>/i18n/<language>.json` (
 A theme is a folder `themes/<name>/` with data and templates only (no server code runs from a theme):
 
 ```
-themes/dark/
-  theme.json      name (= folder), title, version, kind ("site", "admin" or both), optional styles
+themes/my-theme/
+  theme.json      name (= folder), title, version, kind ("site", "admin" or both), optional styles, modes
   views/          layouts/base.html, layouts/admin.html, home.html, any page or partial of the core or a module
   public/         css, images; served at /themes/<name>/<file> (nothing else of the theme is public)
 ```
 
 - **Two slots:** `site` and `admin`, chosen in the admin at `/admin/themes` (settings `theme.site`, `theme.admin`); the choice applies at once. Admin routes carry the route option `area: 'admin'`; all others are `site`.
-- **Lookup order for a template:** the active theme, then the project's `views/`, then the modules' `views/`, then the `default` theme. So a theme can replace any page of any module by a file with the same name (`themes/dark/views/login.html`) and only needs the files it changes; everything else falls back. A missing or broken choice falls back to `default`.
+- **Lookup order for a template:** the active theme, then the project's `views/`, then the modules' `views/`, then the `default` theme. So a theme can replace any page of any module by a file with the same name (`themes/my-theme/views/login.html`) and only needs the files it changes; everything else falls back. A missing or broken choice falls back to `default`.
 - **Styles:** `theme.json` may list them (`"styles": {"site": ["site.css"], "admin": ["admin.css"]}`, the default). The core adds the `<link>` tags to `{{head}}`; layouts do not mention css.
-- **The stock theme:** `themes/default` (a light/dark follows the system, colors are CSS variables at the top of `site.css`). `themes/dark` is a tiny example theme that only changes the colors. To make your own: copy a theme folder, rename it in `theme.json`, change what you need.
+- **The stock theme:** `themes/default` (colors are CSS variables at the top of `site.css`). To make your own: copy a theme folder, rename it in `theme.json`, change what you need.
+- **Colour modes:** a theme that implements both a light and a dark look declares `"modes": ["light", "dark"]` in `theme.json`. The core then puts `data-mode="light|dark|auto"` on `<html>` (from the visitor's cookie `mode`, `auto` follows the system) and the context gets `hasModes`, `modes` and `modeNext` for the switcher: `{{> mode-switch}}` in the stock theme, a form that POSTs `mode` and `next` to the core route `/mode`. Style with `:root[data-mode="dark"]` (and `@media (prefers-color-scheme: dark)` for `auto`, see `themes/default/public/site.css`). A theme without `modes` has no switcher. The choice belongs to the visitor (anonymous too); the theme itself is chosen by the admin.
 - The site name in the header is `SITE_NAME` (default: the host of `SITE_URL`).
 
 ### Editable pages (themes and the `pages` module)
 
-A theme may declare page templates in `theme.json`: `"pages": {"templates": {"home": {"title": {"en": "Home page"}, "view": "pages/home", "fields": [{"name": "hero_title", "type": "text", "label": {"en": "Heading"}}]}}}`. A template key is `^[a-z][a-z0-9-]{0,31}$`, `view` is a view name, a field name is `^[a-z][a-z0-9_]{0,31}$`, the types are `text`, `textarea` (plain text), `html` (trusted admin-authored HTML, output with `{{{fields.name}}}`: only admins can edit pages, there is no sanitiser) and `url` (relative path, `http`, `https`, `mailto`). Up to 50 fields. The templates of the active theme come first, then those of the default theme for the keys it does not define (`themes.pageTemplates(theme)`), so a theme without the section, like `dark`, inherits them. The stock theme has `home` and `page`.
+A theme may declare page templates in `theme.json`: `"pages": {"templates": {"home": {"title": {"en": "Home page"}, "view": "pages/home", "fields": [{"name": "hero_title", "type": "text", "label": {"en": "Heading"}}]}}}`. A template key is `^[a-z][a-z0-9-]{0,31}$`, `view` is a view name, a field name is `^[a-z][a-z0-9_]{0,31}$`, the types are `text`, `textarea` (plain text), `html` (trusted admin-authored HTML, output with `{{{fields.name}}}`: only admins can edit pages, there is no sanitiser) and `url` (relative path, `http`, `https`, `mailto`). Up to 50 fields. The templates of the active theme come first, then those of the default theme for the keys it does not define (`themes.pageTemplates(theme)`), so a theme without the section inherits them. The stock theme has `home` and `page`.
 
 Slug changes do not create redirects, and the core sets no Content-Security-Policy: `html` fields are trusted admin-only content.
 

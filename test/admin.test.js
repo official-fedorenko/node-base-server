@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtempSync, rmSync, rmdirSync, cpSync, readFileSync, symlinkSync, existsSync } from 'node:fs';
+import { mkdirSync, writeFileSync, mkdtempSync, rmSync, rmdirSync, cpSync, readFileSync, symlinkSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +21,9 @@ before(async () => {
   root = mkdtempSync(join(tmpdir(), 'nbs-admin-'));
   for (const d of ['views', 'public', 'i18n', 'packs', 'themes']) cpSync(join(REPO, d), join(root, d), { recursive: true });
   for (const m of ['auth', 'admin']) cpSync(join(REPO, 'modules', m), join(root, 'modules', m), { recursive: true });
+  mkdirSync(join(root, 'themes', 'night', 'public'), { recursive: true });
+  writeFileSync(join(root, 'themes', 'night', 'theme.json'), JSON.stringify({ name: 'night', title: 'Night', version: '1.0.0' }));
+  for (const f of ['site.css', 'admin.css']) writeFileSync(join(root, 'themes', 'night', 'public', f), ':root { --bg: red; }');
   cpSync(join(REPO, 'package.json'), join(root, 'package.json'));
   // The admin module imports ../../core/langs.js: link the real core (a junction, removed with rmdirSync below).
   symlinkSync(join(REPO, 'core'), join(root, 'core'), 'junction');
@@ -241,34 +244,34 @@ test('themes: the page, selecting a theme (applies at once), bad choices, admin 
   const admin = await freshAdmin();
   const user = await plainUser();
   assert.equal((await call('/admin/themes', { headers: { Cookie: user } })).status, 403);
-  assert.equal((await post('/admin/themes/use', user, { area: 'site', name: 'dark' })).status, 403);
+  assert.equal((await post('/admin/themes/use', user, { area: 'site', name: 'night' })).status, 403);
 
   const page = await call('/admin/themes', { headers: { Cookie: admin } });
   assert.equal(page.status, 200);
   assert.match(page.text, /Site theme/);
-  assert.match(page.text, /Dark \(dark\)/);
+  assert.match(page.text, /Night \(night\)/);
   assert.match(page.text, /\/themes\/default\/admin\.css/, 'the admin pages use the stylesheet of the admin theme');
 
   // The page's own forms carry the right area for each theme.
   const forms = [...page.text.matchAll(/name="area" value="([^"]*)"><input type="hidden" name="name" value="([^"]*)"/g)].map((m) => `${m[1]}:${m[2]}`);
-  assert.deepEqual(forms.sort(), ['admin:dark', 'site:dark']);
+  assert.deepEqual(forms.sort(), ['admin:night', 'site:night']);
 
   const login = await call('/login');
   assert.match(login.text, /\/themes\/default\/site\.css/);
-  assert.equal(withMsg(await post('/admin/themes/use', admin, { area: 'site', name: 'dark' })), '/admin/themes?msg=theme_set');
-  assert.match((await call('/login')).text, /\/themes\/dark\/site\.css/, 'the site changed at once');
+  assert.equal(withMsg(await post('/admin/themes/use', admin, { area: 'site', name: 'night' })), '/admin/themes?msg=theme_set');
+  assert.match((await call('/login')).text, /\/themes\/night\/site\.css/, 'the site changed at once');
   assert.match((await call('/admin/themes', { headers: { Cookie: admin } })).text, /\/themes\/default\/admin\.css/, 'the admin theme is separate');
-  const css = await call('/themes/dark/site.css');
+  const css = await call('/themes/night/site.css');
   assert.equal(css.status, 200);
   assert.match(css.text, /--bg/);
 
-  for (const body of [{ area: 'site', name: 'nope' }, { area: 'mobile', name: 'dark' }, { area: 'site', name: '../x' }, {}]) {
+  for (const body of [{ area: 'site', name: 'nope' }, { area: 'mobile', name: 'night' }, { area: 'site', name: '../x' }, {}]) {
     assert.equal(withMsg(await post('/admin/themes/use', admin, body)), '/admin/themes?msg=theme_bad', JSON.stringify(body));
   }
   assert.equal(withMsg(await post('/admin/themes/use', admin, { area: 'site', name: 'default' })), '/admin/themes?msg=theme_set');
   assert.match((await call('/login')).text, /\/themes\/default\/site\.css/);
   const log = await db.sqlite.all("SELECT target FROM audit_log WHERE action = 'admin.theme.use' ORDER BY id");
-  assert.deepEqual(log.map((l) => l.target), ['site:dark', 'site:default']);
+  assert.deepEqual(log.map((l) => l.target), ['site:night', 'site:default']);
 });
 
 test('links added by modules (app.adminLinks) appear in the admin menu', async () => {

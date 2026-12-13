@@ -10,6 +10,7 @@ import { isViewName } from './views.js';
 
 export const DEFAULT_THEME = 'default';
 export const AREAS = ['site', 'admin'];
+export const MODES = ['light', 'dark']; // the colour modes a theme may offer; the visitor's choice is the cookie "mode" (light, dark or auto)
 const NAME_RE = /^[a-z][a-z0-9-]{0,31}$/;
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
 const CSS_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,60}\.css$/;
@@ -75,7 +76,13 @@ function readTheme(root, name) {
       styles[area] = list;
     }
   }
-  return { name, styles, pages: readPages(raw.pages), title: raw.title.trim(), version: raw.version, kinds: [...new Set(kinds)], dir, viewsDir: join(dir, 'views'), publicDir: join(dir, 'public') };
+  // Colour modes the theme's stylesheets implement. With both, the core offers a switcher (cookie "mode"); otherwise there is none.
+  let modes = [];
+  if (raw.modes !== undefined) {
+    if (!Array.isArray(raw.modes) || raw.modes.length > 2 || !raw.modes.every((m) => MODES.includes(m)) || new Set(raw.modes).size !== raw.modes.length) throw new Error('modes must be a list of "light" and "dark"');
+    modes = raw.modes;
+  }
+  return { name, styles, modes, pages: readPages(raw.pages), title: raw.title.trim(), version: raw.version, kinds: [...new Set(kinds)], dir, viewsDir: join(dir, 'views'), publicDir: join(dir, 'public') };
 }
 
 /** Scans the themes folder. Broken themes are reported through log and skipped. */

@@ -95,7 +95,7 @@ test('login page: form, language by cookie, closed to indexing and proxy cache',
   assert.match(r.headers.vary, /Cookie/);
   const ru = await call('/login', { headers: { Cookie: 'lang=ru' } });
   assert.match(ru.text, /Вход/);
-  assert.match(ru.text, /<html lang="ru">/);
+  assert.match(ru.text, /<html lang="ru"/);
 });
 
 test('login: wrong password 401 without a session, correct 303 and cookie, next is safe', async () => {
