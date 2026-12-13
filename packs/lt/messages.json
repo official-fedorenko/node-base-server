@@ -106,5 +106,9 @@
   "admin.msg.lang_removed": "Kalbos paketas pašalintas. Paleiskite serverį iš naujo.",
   "admin.msg.lang_bad_source": "Nurodykite paketo kodą iš sąrašo arba adresą https://github.com/owner/repository.",
   "admin.msg.lang_failed": "Kalbos paketas neįdiegtas.",
-  "admin.msg.lang_busy": "Vyksta kitas diegimas, pabandykite vėliau."
+  "admin.msg.lang_busy": "Vyksta kitas diegimas, pabandykite vėliau.",
+  "home.title": "Veikia",
+  "home.intro": "Tai standartinis serverio pradžios puslapis. Pakeiskite views/home.html ir maršrutą core/app.js savo.",
+  "home.login": "Prisijungti",
+  "home.admin": "Atidaryti administravimą"
 }

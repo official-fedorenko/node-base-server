@@ -185,6 +185,12 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
     res.json({ status: shuttingDown ? 'shutting_down' : 'ok', uptime: Math.round(process.uptime()) }, shuttingDown ? 503 : 200);
   }, { lang: false });
 
+  // --- stock home page (replace it in a project) ----------------------------------------------
+  router.get('/', async (req, res) => {
+    const user = await app.getUser(req);
+    await app.render(req, res, 'home', { title: app.t(req.lang, 'home.title'), user: Boolean(user) });
+  }, { public: true });
+
   // --- request handling ----------------------------------------------------------------------
   async function handle(req, res) {
     const started = process.hrtime.bigint();

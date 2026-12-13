@@ -1,0 +1,4 @@
+{{layout 'base'}}
+<h1>{{t 'home.title'}}</h1>
+<p>{{t 'home.intro'}}</p>
+<p>{{#if user}}<a href="/admin">{{t 'home.admin'}}</a>{{else}}<a href="/login">{{t 'home.login'}}</a>{{/if}}</p>

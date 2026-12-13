@@ -106,5 +106,9 @@
   "admin.msg.lang_removed": "Языковой пакет удалён. Перезапустите сервер, чтобы применить.",
   "admin.msg.lang_bad_source": "Укажите код пакета из списка или адрес вида https://github.com/owner/repository.",
   "admin.msg.lang_failed": "Языковой пакет не установлен.",
-  "admin.msg.lang_busy": "Уже идёт другая установка, повторите чуть позже."
+  "admin.msg.lang_busy": "Уже идёт другая установка, повторите чуть позже.",
+  "home.title": "Всё работает",
+  "home.intro": "Это стандартная главная страница сервера. Замените views/home.html и маршрут в core/app.js на свои.",
+  "home.login": "Войти",
+  "home.admin": "Открыть админку"
 }

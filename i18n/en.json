@@ -1,0 +1,6 @@
+{
+  "home.title": "It works",
+  "home.intro": "This is the stock home page of the server. Replace views/home.html and the route in core/app.js with your own.",
+  "home.login": "Sign in",
+  "home.admin": "Open the admin panel"
+}
