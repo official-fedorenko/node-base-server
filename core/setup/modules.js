@@ -39,7 +39,7 @@ function makeCtx({ config, db, out, prompt, env, flags, args = [] }) {
 /** Whether any installed module declares this command. Reads manifests only: no database is opened or created. */
 export async function hasModuleCommand(config, command) {
   const { manifests } = await readManifests(config.dirs.modules);
-  return [...manifests.values()].some((m) => m.manifest.commands[command]);
+  return [...manifests.values()].some((m) => Object.hasOwn(m.manifest.commands, command));
 }
 
 /** Calls the `setup` hooks of enabled modules. Returns the number of errors (already reported). */
@@ -65,7 +65,7 @@ export async function runModuleSetups(opts) {
 export async function runModuleCommand(command, opts) {
   const { config, db, out } = opts;
   const { list } = await enabledModules(config, db);
-  const mod = list.find((m) => m.manifest.commands[command]);
+  const mod = list.find((m) => Object.hasOwn(m.manifest.commands, command));
   if (!mod) return null;
   try {
     await prepare(mod, db);

@@ -12,7 +12,8 @@ const MAX_FAILS = 5;
 
 export default async function register(app) {
   const { db, router } = app;
-  const fails = new Map(); // userId -> { n, at }
+  const fails = new Map(); // userId -> { n, at }; capped, oldest entries go first
+  const FAILS_MAX = 10_000;
   const failState = (id) => { const f = fails.get(id); if (f && Date.now() - f.at > FAIL_WINDOW_MS) { fails.delete(id); return null; } return f ?? null; };
 
   async function registrationOpen() {
@@ -48,9 +49,15 @@ export default async function register(app) {
     if (!user || !ok || user.blocked === 1) {
       return fail(req, res, 'login', 'credentials', 401, { next, login: typeof req.body?.login === 'string' ? req.body.login.slice(0, 64) : '' });
     }
+    // The password may have been changed while the slow check ran: a session must not outlive that change.
+    const current = await db.sqlite.get('SELECT password_hash FROM users WHERE id = ?', [user.id]);
+    if (current?.password_hash !== user.password_hash) {
+      return fail(req, res, 'login', 'credentials', 401, { next, login: typeof req.body?.login === 'string' ? req.body.login.slice(0, 64) : '' });
+    }
     req.loginSucceeded();
     await app.createSession(req, res, user.id);
-    if (app.needsRehash(user.password_hash)) await db.sqlite.run('UPDATE users SET password_hash = ? WHERE id = ?', [await app.hashPassword(password), user.id]);
+    // Conditional: never write a rehash of the old password over a hash that was changed meanwhile.
+    if (app.needsRehash(user.password_hash)) await db.sqlite.run('UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?', [await app.hashPassword(password), user.id, user.password_hash]);
     await db.sqlite.run('UPDATE users SET last_login_at = ? WHERE id = ?', [Date.now(), user.id]);
     await app.audit({ userId: user.id, action: 'auth.login', req });
     return done(req, res, next);
@@ -114,7 +121,9 @@ export default async function register(app) {
     }
     // The attempt is reserved before the slow scrypt check: counting after it would let a burst of parallel
     // requests all pass the throttle above. A correct password gives the attempt back.
+    fails.delete(req.user.id); // re-insert: keeps the Map ordered by recency
     fails.set(req.user.id, { n: (f?.n ?? 0) + 1, at: Date.now() });
+    if (fails.size > FAILS_MAX) fails.delete(fails.keys().next().value);
     const row = await db.sqlite.get('SELECT password_hash FROM users WHERE id = ?', [req.user.id]);
     if (typeof current !== 'string' || !row || !(await app.verifyPassword(current, row.password_hash))) {
       return accountFail(req, res, 'account_current', 401);
@@ -127,7 +136,8 @@ export default async function register(app) {
     if (password2 !== password) return accountFail(req, res, 'password_mismatch', 422);
     if (password === current) return accountFail(req, res, 'account_same', 422);
     fails.delete(req.user.id);
-    await db.sqlite.run('UPDATE users SET password_hash = ? WHERE id = ?', [await app.hashPassword(password), req.user.id]);
+    const changed = await db.sqlite.run('UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ?', [await app.hashPassword(password), req.user.id, row.password_hash]);
+    if (!changed.changes) return accountFail(req, res, 'account_current', 409); // the password was changed in parallel: start over
     // Other sessions die first (the current one is kept), then the current one gets a fresh token.
     await app.destroyUserSessions(req.user.id, req);
     await app.createSession(req, res, req.user.id);

@@ -21,6 +21,22 @@ export function clientIp(req, config) {
 }
 
 /** Whether the request came over HTTPS: COOKIE_SECURE wins, then X-Forwarded-Proto (only with TRUST_PROXY), then the socket. */
+/**
+ * Whether cookies get the Secure flag. Besides isSecure(): in production behind a TLS-terminating proxy that is
+ * not trusted (TRUST_PROXY=0) the socket is plain HTTP, yet SITE_URL says https, so cookies must still be Secure.
+ */
+export function cookieIsSecure(req, config) {
+  if (isSecure(req, config)) return true;
+  return config.cookieSecure === null && config.trustProxy === 0 && Boolean(config.isProd) && /^https:\/\//i.test(config.siteUrl ?? '');
+}
+
+/** Adds a field to Vary without dropping the ones a handler set before. */
+export function addVary(res, field) {
+  const have = String(res.getHeader('Vary') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (have.includes('*') || have.some((h) => h.toLowerCase() === field.toLowerCase())) return;
+  res.setHeader('Vary', [...have, field].join(', '));
+}
+
 export function isSecure(req, config) {
   if (config.cookieSecure !== null) return config.cookieSecure;
   if (config.trustProxy > 0) {

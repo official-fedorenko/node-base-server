@@ -154,7 +154,7 @@ export async function cmdAdd(ctx, args) {
     if (TEMPLATE_MODULES.has(name) || lock.modules[name] || await exists(join(modulesDir, name))) throw new CommandError(`The name "${name}" is already taken`);
     const st = await state(ctx);
     const problems = compatibilityProblems(manifest, { coreVersion: ctx.coreVersion, installed: st.installed, config, enabled: st.enabled });
-    if (problems.length) throw new CommandError(`Module "${name}" is not suitable:\n-${problems.join('\n- ')}`);
+    if (problems.length) throw new CommandError(`Module "${name}" is not suitable:\n- ${problems.join('\n- ')}`);
 
     target = join(modulesDir, name);
     await rename(got.dir, target);
@@ -366,7 +366,7 @@ export async function cmdUpdate(ctx, args) {
       const st = await state(ctx);
       st.installed.delete(name);
       const problems = compatibilityProblems(got.manifest, { coreVersion: ctx.coreVersion, installed: st.installed, config, enabled: st.enabled });
-      if (problems.length) throw new CommandError(`The update is not suitable:\n-${problems.join('\n- ')}`);
+      if (problems.length) throw new CommandError(`The update is not suitable:\n- ${problems.join('\n- ')}`);
       await renameRetry(target, old); // Windows: an editor, antivirus or the running server may hold a file for a moment
       oldMoved = true;
       await rename(got.dir, target);

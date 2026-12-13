@@ -1,7 +1,7 @@
 // Sessions: a random token in a cookie, only its hash in the database. Fixed lifetime (SESSION_TTL).
 import { randomBytes, createHmac } from 'node:crypto';
 import { cookieValue } from './lang.js';
-import { isSecure } from './request.js';
+import { cookieIsSecure } from './request.js';
 
 export const SESSION_COOKIE = 'sid';
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
@@ -14,7 +14,7 @@ export function createSessions({ db, config }) {
 
   function cookieHeader(req, value, maxAge) {
     const parts = [`${SESSION_COOKIE}=${value}`, 'Path=/', 'HttpOnly', 'SameSite=Lax', `Max-Age=${maxAge}`];
-    if (isSecure(req, config)) parts.push('Secure');
+    if (cookieIsSecure(req, config)) parts.push('Secure');
     return parts.join('; ');
   }
 

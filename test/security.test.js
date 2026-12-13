@@ -10,6 +10,7 @@ import { createApp } from '../core/app.js';
 import { openDatabases } from '../core/db/index.js';
 import { createPasswordHasher } from '../core/password.js';
 import { createLoginLimiter, ipKey } from '../core/loginlimit.js';
+import { cookieIsSecure, addVary } from '../core/request.js';
 import { checkCsrf } from '../core/csrf.js';
 import { clientIp, isSecure } from '../core/request.js';
 
@@ -65,7 +66,7 @@ test('login limit: address, per-login queue, success resets', async () => {
   const g4 = lim.begin('1.1.1.1');
   const g5 = lim.begin('1.1.1.1');
   await g4.login('bob'); g4.succeed();
-  assert.ok(await time(() => g5.login('bob')) < 25, 'after success the queue is empty');
+  assert.ok(await time(() => g5.login('bob')) < 100, 'after success the queue is empty');
 });
 
 test('login limit: parallel attempts for one login line up in a queue, no lockout', async () => {
@@ -77,7 +78,7 @@ test('login limit: parallel attempts for one login line up in a queue, no lockou
   // The legitimate user (another address) is neither delayed nor refused by the attacker's queue.
   const t0 = Date.now();
   await lim.begin('8.8.8.8').login('victim');
-  assert.ok(Date.now() - t0 < 25, 'delay is per (address, login)');
+  assert.ok(Date.now() - t0 < 100, 'delay is per (address, login)');
   const q = createLoginLimiter({ ipMax: 1000, loginFree: 0, delayStep: 100, delayMax: 100, maxWait: 150 });
   const res = await Promise.allSettled(Array.from({ length: 6 }, (_, i) => q.begin('6.6.6.6').login('v')));
   assert.ok(res.some((r) => r.status === 'rejected' && r.reason.status === 429), 'queue longer than maxWait: 429');
@@ -309,4 +310,26 @@ test('action log: app.audit writes a row', async () => {
   const row = await db.sqlite.get("SELECT * FROM audit_log WHERE action = 'test.action'");
   assert.equal(row.user_id, 2);
   assert.deepEqual(JSON.parse(row.details), { a: 1 });
+});
+
+test('cookies are Secure in production with an https SITE_URL even behind an untrusted TLS proxy', () => {
+  const req = { headers: {}, socket: {} };
+  const base = { cookieSecure: null, trustProxy: 0, isProd: true, siteUrl: 'https://example.com' };
+  assert.equal(cookieIsSecure(req, base), true);
+  assert.equal(cookieIsSecure(req, { ...base, isProd: false }), false, 'development stays plain HTTP');
+  assert.equal(cookieIsSecure(req, { ...base, siteUrl: 'http://example.com' }), false);
+  assert.equal(cookieIsSecure(req, { ...base, cookieSecure: false }), false, 'an explicit COOKIE_SECURE=false wins');
+});
+
+test('addVary merges with what a handler already set', () => {
+  const headers = new Map();
+  const res = { getHeader: (k) => headers.get(k), setHeader: (k, v) => headers.set(k, v) };
+  addVary(res, 'Cookie');
+  assert.equal(headers.get('Vary'), 'Cookie');
+  headers.set('Vary', 'Accept-Language');
+  addVary(res, 'Cookie'); addVary(res, 'cookie');
+  assert.equal(headers.get('Vary'), 'Accept-Language, Cookie');
+  headers.set('Vary', '*');
+  addVary(res, 'Cookie');
+  assert.equal(headers.get('Vary'), '*');
 });

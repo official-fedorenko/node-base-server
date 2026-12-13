@@ -150,6 +150,8 @@ test('main: an unknown command does not create data/ or the database', async () 
   const p = project();
   try {
     const o = capture();
+    assert.equal(await main(['constructor'], { root: p.root, env: {}, stdin: new PassThrough(), stdout: capture().stream }), 2, 'a prototype key is not a command');
+    assert.equal(existsSync(join(p.root, 'data')), false);
     assert.equal(await main(['frobnicate'], { root: p.root, env: {}, stdin: new PassThrough(), stdout: o.stream }), 2);
     assert.match(o.text, /Unknown command "frobnicate"/);
     assert.equal(existsSync(join(p.root, 'data')), false, 'no data folder for a typo');

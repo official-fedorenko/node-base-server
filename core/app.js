@@ -18,7 +18,7 @@ import { createPasswordHasher } from './password.js';
 import { createSessions } from './session.js';
 import { checkCsrf } from './csrf.js';
 import { createLoginLimiter } from './loginlimit.js';
-import { clientIp, isSecure } from './request.js';
+import { clientIp, cookieIsSecure, addVary } from './request.js';
 import { cookieValue, isApiPath } from './lang.js';
 import { setModuleEnabled } from './modules.js';
 
@@ -194,7 +194,7 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
     if (sealed) {
       const f = flash.open(sealed);
       if (f) flashed = { type: f.type, text: app.t(req.lang, f.key, f.params) };
-      res.appendHeader('Set-Cookie', `${FLASH_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${isSecure(req, config) ? '; Secure' : ''}`);
+      res.appendHeader('Set-Cookie', `${FLASH_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${cookieIsSecure(req, config) ? '; Secure' : ''}`);
     }
     ctx.toasts = collectToasts({ flashed, data });
     ctx.message = '';
@@ -207,13 +207,13 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
     ctx.modes = switchable ? [...MODES, 'auto'].map((value) => ({ value, label: app.t(req.lang, `site.mode.${value}`), current: value === ctx.mode })) : [];
     ctx.modeNext = ((req.url ?? '/').split('?')[0]) || '/';
     // A page carrying the viewer's login and buttons must never be served from a shared cache to someone else.
-    if (switchable || ctx.viewer) res.setHeader('Vary', 'Cookie');
+    if (switchable || ctx.viewer) addVary(res, 'Cookie');
     if (ctx.viewer && !res.hasHeader('Cache-Control')) res.setHeader('Cache-Control', 'private');
     const links = theme ? theme.styles[opts.area ?? 'site'].map((f) => `<link rel="stylesheet" href="/themes/${theme.name}/${f}">`).join('\n') : '';
     const html = await views.render(view, ctx, { t: (key, params) => app.t(req.lang, key, params), head: links ? `${head}\n${links}` : head }, themes.viewDirs(theme));
     const body = Buffer.from(html, 'utf8');
     // The language of unprefixed pages comes from a cookie: caches must know this.
-    if (!localized) res.setHeader('Vary', 'Cookie');
+    if (!localized) addVary(res, 'Cookie');
     res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': body.length, 'Content-Language': req.lang });
     res.end(req.method === 'HEAD' ? undefined : body);
   };
@@ -280,7 +280,7 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
   router.post('/mode', (req, res) => {
     const mode = req.body?.mode;
     if (mode === 'auto' || MODES.includes(mode)) {
-      res.appendHeader('Set-Cookie', `mode=${mode}; Path=/; Max-Age=31536000; SameSite=Lax${isSecure(req, config) ? '; Secure' : ''}`);
+      res.appendHeader('Set-Cookie', `mode=${mode}; Path=/; Max-Age=31536000; SameSite=Lax${cookieIsSecure(req, config) ? '; Secure' : ''}`);
     }
     const next = String(req.body?.next ?? '');
     return res.redirect(safePath(next) ? next : '/', 303);
@@ -309,7 +309,7 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
     extend(res);
     // res.flash(type, key, params): a notification that survives the redirect that follows (see core/flash.js).
     res.flash = (type, key, params) => {
-      res.appendHeader('Set-Cookie', `${FLASH_COOKIE}=${flash.seal({ type, key, params })}; Path=/; Max-Age=60; HttpOnly; SameSite=Lax${isSecure(req, config) ? '; Secure' : ''}`);
+      res.appendHeader('Set-Cookie', `${FLASH_COOKIE}=${flash.seal({ type, key, params })}; Path=/; Max-Age=60; HttpOnly; SameSite=Lax${cookieIsSecure(req, config) ? '; Secure' : ''}`);
     };
 
     try {
@@ -351,11 +351,11 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
       req.params = params;
       // Language switcher: a found prefixed page remembers the language for unprefixed pages (login, admin).
       if (req.prefixed && req.method === 'GET' && cookieValue(req.headers.cookie, 'lang') !== r.lang) {
-        res.appendHeader('Set-Cookie', `lang=${r.lang}; Path=/; Max-Age=31536000; SameSite=Lax${isSecure(req, config) ? '; Secure' : ''}`);
+        res.appendHeader('Set-Cookie', `lang=${r.lang}; Path=/; Max-Age=31536000; SameSite=Lax${cookieIsSecure(req, config) ? '; Secure' : ''}`);
       }
       req.route = route;
       if (o.noindex) res.setHeader('X-Robots-Tag', 'noindex');
-      if (o.private) { res.setHeader('Cache-Control', 'no-store'); res.setHeader('Vary', 'Cookie'); } // private pages do not stay in caches or in "back"
+      if (o.private) { res.setHeader('Cache-Control', 'no-store'); addVary(res, 'Cookie'); } // private pages do not stay in caches or in "back"
 
       // Order: CSRF, login limit (address), login and roles, and only then reading the body.
       if (BODY_METHODS.has(req.method)) {
