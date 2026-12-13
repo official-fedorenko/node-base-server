@@ -72,8 +72,12 @@ export function sanitizeUrl(value) {
   const cleaned = String(value).replace(/[\t\n\r]/g, '').replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '');
   const m = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(cleaned);
   if (m && !URL_SCHEMES.has(m[1].toLowerCase())) return '#';
+  if (/^[\\/]{2}/.test(cleaned)) return '#'; // protocol-relative: a link to another host
   return String(value);
 }
+
+/** A value glued to a "/" prefix: it must not start with / or \ (that would give "//host"). */
+const sanitizeUrlRest = (value) => (/^[\x00-\x20]*[\\/]/.test(String(value)) ? '' : String(value));
 
 // ---------------------------------------------------------------------------------------------
 // Tracking the HTML context while parsing the template
@@ -289,6 +293,7 @@ const toText = (v) => (typeof v === 'string' ? v : ['number', 'bigint', 'boolean
 function emit(text, mode) {
   if (mode === 'raw') return text;
   if (mode === 'url') return escapeHtml(sanitizeUrl(text));
+  if (mode === 'urlrel') return escapeHtml(sanitizeUrlRest(text));
   return escapeHtml(text);
 }
 
@@ -396,6 +401,7 @@ export async function compileTemplate(source, { name = 'template', resolvePartia
       if (pos.tag === 'meta' && pos.attr === 'content') throw new TemplateError('substitutions are forbidden in <meta content> (refresh gives an open redirect)', ctx);
       if (FORBIDDEN_ATTRS.has(pos.attr)) throw new TemplateError(`substitutions are forbidden in the ${pos.attr} attribute`, ctx);
       if (kind === 'json') return 'html';
+      if (triple) throw new TemplateError('raw output {{{ }}} is forbidden inside an attribute value: it could break out of the attribute', ctx);
       if (pos.attr.startsWith('on')) throw new TemplateError(`only {{json ...}} is allowed in the ${pos.attr} attribute`, ctx);
       if (URL_ATTRS.has(pos.attr)) {
         if ((pos.tag === 'script' && pos.attr === 'src') || (pos.tag === 'base' && pos.attr === 'href') || (pos.tag === 'link' && pos.attr === 'href') || (pos.tag === 'object' && pos.attr === 'data') || pos.tag === 'embed') {
@@ -412,7 +418,8 @@ export async function compileTemplate(source, { name = 'template', resolvePartia
             throw new TemplateError(`the value of attribute ${pos.attr} must start with /, #, ?, ./, ../, http://, https:// or mailto: before the substitution`, ctx);
           }
         }
-        if (triple) return 'raw';
+        // "/" + a value that itself starts with / or \ would make a protocol-relative link ("//host").
+        if (!pos.frozen && /^[\x00-\x20]*[\\/]$/.test(pos.prefix)) return 'urlrel';
         return 'html';
       }
       return 'html';

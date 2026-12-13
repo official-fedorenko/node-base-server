@@ -97,10 +97,17 @@ function checkCss(text, rel) {
 
 /** SVG: rejected (not cleaned) if it can run code. */
 function checkSvg(text, rel) {
-  if (/<\s*script/i.test(text)) fail(`${rel}: <script> is not allowed in SVG`);
+  if (/<\s*(?:[\w.-]+\s*:\s*)?script/i.test(text)) fail(`${rel}: <script> is not allowed in SVG`);
   if (/[\s"'/]on[a-z]+\s*=/i.test(text)) fail(`${rel}: event attributes (on...=) are not allowed in SVG`);
   if (/foreignObject/i.test(text)) fail(`${rel}: foreignObject is not allowed in SVG`);
   if (/javascript\s*:/i.test(text)) fail(`${rel}: "javascript:" is not allowed in SVG`);
+  // Entities could spell "javascript:" or a tag name in a way the checks above do not see.
+  if (/<!\s*(?:DOCTYPE|ENTITY)/i.test(text)) fail(`${rel}: DOCTYPE and ENTITY declarations are not allowed in SVG`);
+  if (/&#/.test(text)) fail(`${rel}: numeric character references are not allowed in SVG`);
+  // A link may only point inside the file.
+  for (const m of text.matchAll(/\b(?:xlink:)?href\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) {
+    if (!(m[1] ?? m[2]).trim().startsWith('#')) fail(`${rel}: SVG links may only point to "#id"`);
+  }
 }
 
 /**
@@ -108,6 +115,10 @@ function checkSvg(text, rel) {
  * a partial that is in neither (it may belong to a module) is not an error here.
  */
 async function checkTemplate(text, rel, partials) {
+  // A theme from GitHub is "never code": no inline scripts or handlers, and no raw (unescaped) output.
+  if (/<\s*script/i.test(text)) fail(`${rel}: <script> is not allowed in templates of an installed theme`);
+  if (/<[^>]*\son[a-z]+\s*=/i.test(text)) fail(`${rel}: event attributes (on...=) are not allowed in templates of an installed theme`);
+  if (text.includes('{{{')) fail(`${rel}: raw output {{{ }}} is not allowed in templates of an installed theme`);
   const resolvePartial = async (name) => {
     if (!isViewName(name)) throw new Error('invalid partial name');
     for (const [id, dir] of partials) {
@@ -268,6 +279,10 @@ async function installFromGithubNow(config, text, { coreVersion, deps = {}, lock
     const stageRoot = join(tmp, 'stage');
     await mkdir(stageRoot);
     const theme = await buildTheme(config, join(tmp, 'repo'), stageRoot, { coreVersion });
+    // Only a theme installed earlier from GitHub may be replaced: a hand-made folder of the same name is not ours to delete.
+    if (existsSync(join(config.dirs.themes, theme.name)) && !(await readThemeLock(config.root)).themes?.[theme.name]) {
+      fail(`themes/${theme.name} exists and was not installed from GitHub: remove or rename it first`);
+    }
     await swapIn(config.dirs.themes, stageRoot, theme.name);
     const source = { type: 'github', url, tag, sha };
     if (lock) await remember(config, theme.name, source);

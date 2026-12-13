@@ -72,6 +72,17 @@ test('links: the scheme is checked, a substitution with a prefix in href is forb
   assert.equal(sanitizeUrl('vbscript:x'), '#');
 });
 
+test('links: protocol-relative addresses and raw output in attributes are refused', async () => {
+  assert.equal(await run('<a href="{{u}}">', { u: '//evil.com' }), '<a href="#">');
+  assert.equal(await run('<a href="{{u}}">', { u: '\\\\evil.com' }), '<a href="#">');
+  assert.equal(await run('<a href="{{u}}">', { u: '/\\evil.com' }), '<a href="#">');
+  assert.equal(await run('<a href="/{{u}}">', { u: '/evil.com' }), '<a href="/">');
+  assert.equal(await run('<a href="/{{u}}">', { u: 'about' }), '<a href="/about">');
+  await bad('<a href="{{{u}}}">', /raw output/);
+  await bad('<p title="{{{u}}}">', /raw output/);
+  assert.equal(await run('<p>{{{u}}}</p>', { u: '<b>x</b>' }), '<p><b>x</b></p>');
+});
+
 test('blocks must not change the HTML context', async () => {
   await bad('{{#if a}}<div class="{{/if}}">', /context/);
   await bad('{{#if a}}<script>{{else}}<p>{{/if}}', /context/);

@@ -91,10 +91,10 @@ test('install: an update replaces the theme; a failed install leaves the old one
     assert.match(readFileSync(css, 'utf8'), /red/);
     noTemp(p);
 
-    // A hand-made local theme of the same name is replaced as an update too.
-    put(join(p.config.dirs.themes, 'local'), { 'theme.json': JSON.stringify({ ...META, name: 'local' }) });
-    await install(p, { ...GOOD, 'theme.json': JSON.stringify({ ...META, name: 'local' }) });
-    assert.equal((await readThemeLock(p.root)).themes.local.type, 'github');
+    // A hand-made local theme of the same name is NOT replaced: it is not ours to delete.
+    put(join(p.config.dirs.themes, 'local'), { 'theme.json': JSON.stringify({ ...META, name: 'local' }), 'views/keep.html': 'x' });
+    await rejects(p, { ...GOOD, 'theme.json': JSON.stringify({ ...META, name: 'local' }) }, /was not installed from GitHub/);
+    assert.ok(existsSync(join(p.config.dirs.themes, 'local', 'views', 'keep.html')));
 
     put(join(p.config.dirs.themes, 'default'), { 'theme.json': JSON.stringify({ ...META, name: 'default' }), 'views/keep.html': 'x' });
     await rejects(p, { ...GOOD, 'theme.json': JSON.stringify({ ...META, name: 'default' }) }, /"default" is reserved/);
@@ -153,7 +153,13 @@ test('install: every rejection rule names the file', async () => {
     // template compile
     await rejects(p, add({ 'views/broken.html': '{{#if x}}never closed' }), /views\/broken\.html: the template does not compile/);
     await rejects(p, add({ 'views/partials/bad.html': '<a href="{{x}}onclick">{{#each}}' }), /views\/partials\/bad\.html/);
-    await rejects(p, add({ 'views/evil.html': '<script>var a = {{x}};</script>' }), /views\/evil\.html: the template does not compile/);
+    await rejects(p, add({ 'views/evil.html': '<script>var a = {{x}};</script>' }), /views\/evil\.html: <script> is not allowed/);
+    await rejects(p, add({ 'views/evil.html': '<p>{{{x}}}</p>' }), /views\/evil\.html: raw output/);
+    await rejects(p, add({ 'views/evil.html': '<p onclick="a()">x</p>' }), /views\/evil\.html: event attributes/);
+    await rejects(p, add({ 'views/evil.html': '<a href="/{{x' }), /views\/evil\.html: the template does not compile/);
+    for (const svg of ['<svg xmlns:s="http://www.w3.org/2000/svg"><s:script>1</s:script></svg>', '<svg><a xlink:href="&#106;avascript:1"/></svg>', '<svg><a href="https://evil.example/"/></svg>', '<!DOCTYPE svg [<!ENTITY a "b">]><svg/>']) {
+      await rejects(p, add({ 'public/x.svg': svg }), /public\/x\.svg/);
+    }
     await rejects(p, add({ 'views/utf.html': Buffer.from([0x3c, 0x70, 0x3e, 0xff, 0xfe]) }), /views\/utf\.html: .*UTF-8/);
     // css and svg
     await rejects(p, add({ 'public/site.css': '@import url("https://x.example/a.css");' }), /public\/site\.css: @import of an external/);
