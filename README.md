@@ -9,6 +9,7 @@ A stock Node server onto which different systems (modules) are layered. The core
 - Multilingual support (i18n): language in the URL, dictionaries, `hreflang`, `canonical`, `robots.txt`, `sitemap.xml`; private sections get `noindex`.
 - SQLite (built-in `node:sqlite`) is always enabled; Postgres is optional and runs in parallel (the `pg` package is installed only then).
 - The `auth` (registration, login, roles) and `admin` (users, action log, module status) modules are included.
+- Themes: the look of the site and of the admin panel is a theme (`themes/<name>/`: templates and styles, no code). The stock `default` theme works out of the box; the site and the admin each have their own selectable theme (admin page `/admin/themes`).
 - Interface languages: English is built in; other languages are installed as language packs (data only) from the admin or with `node setup.js lang`, from the packs shipped in `packs/` (`ru`, `lt`) or from a GitHub repository.
 - Other modules (`files`, `ws` for WebSocket, `scheduler` and so on) live in separate repositories and are installed with `node setup.js add <github-url>`. Modules can bring their own npm packages.
 
@@ -110,6 +111,23 @@ Pages are rendered by `app.render(req, res, 'name', data)`; templates are in the
 The language is taken from the first part of the path (`/ru/about`). Rules: `/` redirects to `/<DEFAULT_LANG>`, a path without a prefix on a public page redirects to `/<DEFAULT_LANG>/…`, a trailing slash is removed by a redirect, an unknown prefix gives 404. Service paths (`/health`, `/robots.txt`, `/sitemap*.xml`, static files, `/api/*`) have no prefix. `robots.txt` and `sitemap.xml` are served by the core, the `public/robots.txt` file is ignored. A `POST` to a path that has only a route for another method gets 405, not 404.
 
 Dictionaries: `i18n/<language>.json` and `modules/<name>/i18n/<language>.json` (flat keys; a module's keys start with its name). The template and its modules ship **English only**; other languages come as language packs. No translation: `DEFAULT_LANG` is used, then the key itself (a warning is logged once).
+
+### Themes
+
+A theme is a folder `themes/<name>/` with data and templates only (no server code runs from a theme):
+
+```
+themes/dark/
+  theme.json      name (= folder), title, version, kind ("site", "admin" or both), optional styles
+  views/          layouts/base.html, layouts/admin.html, home.html, any page or partial of the core or a module
+  public/         css, images; served at /themes/<name>/<file> (nothing else of the theme is public)
+```
+
+- **Two slots:** `site` and `admin`, chosen in the admin at `/admin/themes` (settings `theme.site`, `theme.admin`); the choice applies at once. Admin routes carry the route option `area: 'admin'`; all others are `site`.
+- **Lookup order for a template:** the active theme, then the project's `views/`, then the modules' `views/`, then the `default` theme. So a theme can replace any page of any module by a file with the same name (`themes/dark/views/login.html`) and only needs the files it changes; everything else falls back. A missing or broken choice falls back to `default`.
+- **Styles:** `theme.json` may list them (`"styles": {"site": ["site.css"], "admin": ["admin.css"]}`, the default). The core adds the `<link>` tags to `{{head}}`; layouts do not mention css.
+- **The stock theme:** `themes/default` (a light/dark follows the system, colors are CSS variables at the top of `site.css`). `themes/dark` is a tiny example theme that only changes the colors. To make your own: copy a theme folder, rename it in `theme.json`, change what you need.
+- The site name in the header is `SITE_NAME` (default: the host of `SITE_URL`).
 
 ### Language packs
 

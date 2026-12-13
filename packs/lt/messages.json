@@ -110,5 +110,14 @@
   "home.title": "Veikia",
   "home.intro": "Tai standartinis serverio pradžios puslapis. Pakeiskite views/home.html ir maršrutą core/app.js savo.",
   "home.login": "Prisijungti",
-  "home.admin": "Atidaryti administravimą"
+  "home.admin": "Atidaryti administravimą",
+  "admin.nav.themes": "Temos",
+  "admin.themes.title": "Temos",
+  "admin.themes.intro": "Tema yra svetainės arba administravimo skydelio išvaizda. Pasirinkimas taikomas iš karto.",
+  "admin.themes.site": "Svetainės tema",
+  "admin.themes.admin": "Administravimo tema",
+  "admin.themes.active": "aktyvi",
+  "admin.themes.use": "Naudoti",
+  "admin.msg.theme_set": "Tema pasirinkta.",
+  "admin.msg.theme_bad": "Šios temos pasirinkti negalima."
 }

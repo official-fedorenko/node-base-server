@@ -8,6 +8,7 @@ import { HttpError, sendError } from './errors.js';
 import { DEFAULT_BODY_LIMIT, parseBody, readBody, parseForm } from './body.js';
 import { join } from 'node:path';
 import { createViews } from './views.js';
+import { createThemes } from './themes.js';
 import { loadI18n } from './i18n.js';
 import { resolveRequest, localizedPath } from './lang.js';
 import { buildHead, robotsTxt, collectEntries, buildSitemaps } from './seo.js';
@@ -44,6 +45,7 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
   const sitemapProviders = [];
   let sitemapCache = null; // { at, value }
   const views = createViews({ dirs: [config.dirs.views], cache: config.isProd });
+  const themes = createThemes({ config, db, log });
   const hasher = createPasswordHasher(passwordOptions);
   const limiter = createLoginLimiter(loginLimitOptions);
   const sessions = db ? createSessions({ db, config }) : null;
@@ -77,6 +79,8 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
    * Current request user (via the auth loader) or null. The result is cached on req.
    * No session, no loader, user not found or blocked: null.
    */
+  app.themes = themes;
+
   app.getUser = (req) => {
     if (req._user !== undefined) return Promise.resolve(req._user);
     return (async () => {
@@ -123,10 +127,13 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
       ...data,
       lang: req.lang,
       siteUrl: config.siteUrl,
+      siteName: config.siteName,
       langs: config.multiLang && localized ? langs.map((code) => ({ code, url: localizedPath(config, code, path), current: code === req.lang })) : [],
     };
     const head = buildHead(config, { lang: req.lang, path, title: data.title, description: data.description, langs: opts.langs, localized });
-    const html = await views.render(view, ctx, { t: (key, params) => app.t(req.lang, key, params), head });
+    const theme = await themes.pick(opts.area ?? 'site');
+    const links = theme ? theme.styles[opts.area ?? 'site'].map((f) => `<link rel="stylesheet" href="/themes/${theme.name}/${f}">`).join('\n') : '';
+    const html = await views.render(view, ctx, { t: (key, params) => app.t(req.lang, key, params), head: links ? `${head}\n${links}` : head }, themes.viewDirs(theme));
     const body = Buffer.from(html, 'utf8');
     // The language of unprefixed pages comes from a cookie: caches must know this.
     if (!localized) res.setHeader('Vary', 'Cookie');
@@ -233,7 +240,7 @@ export function createApp({ config, log, db, passwordOptions, loginLimitOptions 
         // Static files only for GET and HEAD; nonexistent and 405 are told apart by the routes of the path.
         // A top-level /:slug route would also intercept static files: we do not do that.
         // Static files only without a language prefix: otherwise a file would get duplicate addresses.
-        if (!req.prefixed && await serveStatic(req, res, req.path)) return;
+        if (!req.prefixed && (await themes.serveAsset(req, res, req.path) || await serveStatic(req, res, req.path))) return;
         if (req.method === 'OPTIONS' && m.allow.length) {
           res.writeHead(204, { Allow: [...m.allow, 'OPTIONS'].join(', ') }); res.end(); return;
         }

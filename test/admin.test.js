@@ -18,7 +18,7 @@ const cap = { write: () => true };
 
 before(async () => {
   root = mkdtempSync(join(tmpdir(), 'nbs-admin-'));
-  for (const d of ['views', 'public', 'i18n', 'packs']) cpSync(join(REPO, d), join(root, d), { recursive: true });
+  for (const d of ['views', 'public', 'i18n', 'packs', 'themes']) cpSync(join(REPO, d), join(root, d), { recursive: true });
   for (const m of ['auth', 'admin']) cpSync(join(REPO, 'modules', m), join(root, 'modules', m), { recursive: true });
   cpSync(join(REPO, 'package.json'), join(root, 'package.json'));
   // The admin module imports ../../core/langs.js: link the real core (a junction, removed with rmdirSync below).
@@ -222,4 +222,34 @@ test('the language switcher of the admin pages sets the cookie and goes back to 
   assert.equal(bad.headers['set-cookie'], undefined, 'an unknown language sets nothing');
   assert.equal((await post('/admin/lang', admin, { lang: 'ru', next: '/other' })).headers.location, '/admin');
   assert.equal((await post('/admin/lang', await plainUser(), { lang: 'ru' })).status, 403);
+});
+
+test('themes: the page, selecting a theme (applies at once), bad choices, admin only', async () => {
+  const admin = await freshAdmin();
+  const user = await plainUser();
+  assert.equal((await call('/admin/themes', { headers: { Cookie: user } })).status, 403);
+  assert.equal((await post('/admin/themes/use', user, { area: 'site', name: 'dark' })).status, 403);
+
+  const page = await call('/admin/themes', { headers: { Cookie: admin } });
+  assert.equal(page.status, 200);
+  assert.match(page.text, /Site theme/);
+  assert.match(page.text, /Dark \(dark\)/);
+  assert.match(page.text, /\/themes\/default\/admin\.css/, 'the admin pages use the stylesheet of the admin theme');
+
+  const login = await call('/login');
+  assert.match(login.text, /\/themes\/default\/site\.css/);
+  assert.equal((await post('/admin/themes/use', admin, { area: 'site', name: 'dark' })).headers.location, '/admin/themes?msg=theme_set');
+  assert.match((await call('/login')).text, /\/themes\/dark\/site\.css/, 'the site changed at once');
+  assert.match((await call('/admin/themes', { headers: { Cookie: admin } })).text, /\/themes\/default\/admin\.css/, 'the admin theme is separate');
+  const css = await call('/themes/dark/site.css');
+  assert.equal(css.status, 200);
+  assert.match(css.text, /--bg/);
+
+  for (const body of [{ area: 'site', name: 'nope' }, { area: 'mobile', name: 'dark' }, { area: 'site', name: '../x' }, {}]) {
+    assert.equal((await post('/admin/themes/use', admin, body)).headers.location, '/admin/themes?msg=theme_bad', JSON.stringify(body));
+  }
+  assert.equal((await post('/admin/themes/use', admin, { area: 'site', name: 'default' })).headers.location, '/admin/themes?msg=theme_set');
+  assert.match((await call('/login')).text, /\/themes\/default\/site\.css/);
+  const log = await db.sqlite.all("SELECT target FROM audit_log WHERE action = 'admin.theme.use' ORDER BY id");
+  assert.deepEqual(log.map((l) => l.target), ['site:dark', 'site:default']);
 });

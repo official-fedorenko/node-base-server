@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{{head}}
+</head>
+<body class="site">
+<header class="bar">
+<div class="wrap bar-in">
+<a class="brand" href="/">{{siteName}}</a>
+<nav class="langs">{{#each langs}}<a href="{{url}}"{{#if current}} aria-current="true"{{/if}}>{{code}}</a>{{/each}}</nav>
+</div>
+</header>
+<main class="wrap">
+{{@content}}
+</main>
+<footer class="wrap foot">{{siteName}}</footer>
+</body>
+</html>

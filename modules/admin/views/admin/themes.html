@@ -1,0 +1,16 @@
+{{layout 'admin'}}
+{{> admin-nav}}
+<h1>{{t 'admin.themes.title'}}</h1>
+<p>{{t 'admin.themes.intro'}}</p>
+{{#each areas}}
+<h2>{{label}}</h2>
+<table>
+<tr><th>{{t 'admin.col.title'}}</th><th>{{t 'admin.col.version'}}</th><th>{{t 'admin.col.state'}}</th><th></th></tr>
+{{#each options}}
+<tr>
+<td>{{title}} ({{name}})</td><td>{{version}}</td><td>{{#if current}}{{t 'admin.themes.active'}}{{/if}}</td>
+<td>{{#unless current}}<form method="post" action="/admin/themes/use"><input type="hidden" name="area" value="{{@root.area}}"><input type="hidden" name="name" value="{{name}}"><button type="submit">{{t 'admin.themes.use'}}</button></form>{{/unless}}</td>
+</tr>
+{{/each}}
+</table>
+{{/each}}

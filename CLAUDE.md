@@ -33,6 +33,7 @@ modules/         pluggable modules
   admin/         minimal admin panel (in the template; module.json, migrations/, views/, i18n/)
 i18n/            core dictionaries (<language>.json; English only: other languages are language packs)
 packs/           language packs shipped with the template (packs/<code>/pack.json, messages.json)
+themes/          themes: themes/<name>/theme.json, views/, public/ (templates and styles only; `default` is stock, `dark` is an example)
 views/           HTML templates (layouts, partials, pages)
 public/          static files (css, js, images)
 data/            SQLite, data/files/ (files module), data/backup/ (the whole directory is in .gitignore)
@@ -213,6 +214,10 @@ Almost all projects are multilingual, so i18n lives in the core.
 - `sitemap.xml` is generated from routes with the `public` flag and providers from `addSitemapProvider`: alternative languages via `xhtml:link` inside the entry; if there are more than 50,000 URLs or the file is larger than 50 MB, an index `sitemap.xml` with a list of files is made.
 - There is no automatic redirect by browser language. The redirects of `/` and `/about` without a prefix are permanent (301) or short (302) and lead to one address; this does not bother robots.
 - For SEO each language has its own address; everything is translated, including `title` and `description`.
+
+### Themes (core/themes.js)
+
+The look is a theme: `themes/<name>/` with `theme.json` (name = folder, title, version, `kind` site/admin, optional `styles` per area), `views/` and `public/` (served only at `/themes/<name>/`). Never code. Two slots (`theme.site`, `theme.admin` in `settings`), selected in the admin (`/admin/themes`), applied at once; the route option `area: 'admin'` marks admin pages. View lookup: active theme, project `views/`, modules, then the `default` theme (always present, the fallback for a missing choice). Stylesheets declared in `theme.json` are added to `{{head}}` by the core (the template engine forbids substitutions in `<link href>`). Per-user theme choice (a profile page) and installing themes from GitHub are later steps; pages with editable content come as a `pages` module.
 
 ### Language packs (core/langs.js)
 

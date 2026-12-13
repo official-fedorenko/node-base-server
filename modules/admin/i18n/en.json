@@ -56,5 +56,14 @@
   "admin.msg.lang_removed": "Language pack removed. Restart the server to apply.",
   "admin.msg.lang_bad_source": "Use a pack code from the list or an address like https://github.com/owner/repository.",
   "admin.msg.lang_failed": "The language pack was not installed.",
-  "admin.msg.lang_busy": "Another installation is in progress, try again in a moment."
+  "admin.msg.lang_busy": "Another installation is in progress, try again in a moment.",
+  "admin.nav.themes": "Themes",
+  "admin.themes.title": "Themes",
+  "admin.themes.intro": "A theme is the look of the site or of the admin panel. The choice applies at once.",
+  "admin.themes.site": "Site theme",
+  "admin.themes.admin": "Admin theme",
+  "admin.themes.active": "active",
+  "admin.themes.use": "Use",
+  "admin.msg.theme_set": "Theme selected.",
+  "admin.msg.theme_bad": "This theme cannot be selected."
 }

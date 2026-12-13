@@ -1,17 +1,18 @@
 // The admin module: users (block, role, delete), action log, module status.
 // Available to the admin role only. All changes go through POST (the core checks CSRF) and are written to the log.
 import { registerLanguages } from './languages.js';
+import { registerThemes } from './themes.js';
 
 const PAGE = 50;
-const MESSAGES = new Set(['ok', 'self', 'last_admin', 'not_found', 'bad_role', 'protected', 'module_dep', 'lang_installed', 'lang_removed', 'lang_bad_source', 'lang_failed', 'lang_busy']);
-const OK_MESSAGES = new Set(['ok', 'lang_installed', 'lang_removed']);
+const MESSAGES = new Set(['ok', 'self', 'last_admin', 'not_found', 'bad_role', 'protected', 'module_dep', 'lang_installed', 'lang_removed', 'lang_bad_source', 'lang_failed', 'lang_busy', 'theme_set', 'theme_bad']);
+const OK_MESSAGES = new Set(['ok', 'lang_installed', 'lang_removed', 'theme_set']);
 const NAME_RE = /^[a-z][a-z0-9-]*$/;
 const fmt = (ms) => (ms ? new Date(ms).toISOString().slice(0, 16).replace('T', ' ') : '');
 const pageNumber = (q) => { const n = Number(q); return Number.isSafeInteger(n) && n >= 1 && n <= 100000 ? n : 1; };
 
 export default async function register(app) {
   const { db, router } = app;
-  const opts = { lang: false, roles: ['admin'] };
+  const opts = { lang: false, roles: ['admin'], area: 'admin' };
 
   const render = (req, res, view, data = {}) => {
     const code = MESSAGES.has(req.query.msg) ? req.query.msg : null;
@@ -51,6 +52,7 @@ export default async function register(app) {
   }
 
   registerLanguages(app, { render, back, opts });
+  registerThemes(app, { render, back, opts });
 
   router.get('/admin', async (req, res) => {
     const page = pageNumber(req.query.page);

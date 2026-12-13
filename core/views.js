@@ -15,10 +15,10 @@ const NAME_RE = /^[a-z0-9][a-z0-9_-]*(?:\/[a-z0-9][a-z0-9_-]*)*$/;
 export function createViews({ dirs, cache = false }) {
   const compiled = new Map();
 
-  async function find(kind, name) {
+  async function find(kind, name, extra = {}) {
     if (typeof name !== 'string' || !NAME_RE.test(name) || name.split('/').some((p) => WIN_RESERVED.test(p))) throw new Error(`invalid template name "${String(name).slice(0, 40)}"`);
     const rel = kind ? join(kind, ...name.split('/')) + '.html' : join(...name.split('/')) + '.html';
-    for (const dir of dirs) {
+    for (const dir of [...(extra.front ?? []), ...dirs, ...(extra.back ?? [])]) {
       const file = join(dir, rel);
       let real;
       try { real = await realpath(file); } catch (e) { if (e.code === 'ENOENT' || e.code === 'ENOTDIR') continue; throw e; }
@@ -29,15 +29,15 @@ export function createViews({ dirs, cache = false }) {
     throw new Error(`template ${kind ? `${kind}/` : ''}${name} not found`);
   }
 
-  async function load(kind, name) {
-    const key = `${kind}:${name}`;
+  async function load(kind, name, extra = {}) {
+    const key = `${kind}:${name}:${(extra.front ?? []).join('|')}:${(extra.back ?? []).join('|')}`;
     if (cache && compiled.has(key)) return compiled.get(key);
     const promise = (async () => {
-      const { id, source } = await find(kind, name);
+      const { id, source } = await find(kind, name, extra);
       return compileTemplate(source, {
         name: `${kind ? `${kind}/` : ''}${name}`,
         id,
-        resolvePartial: (partial) => find('partials', partial),
+        resolvePartial: (partial) => find('partials', partial, extra),
       });
     })();
     if (cache) {
@@ -49,11 +49,12 @@ export function createViews({ dirs, cache = false }) {
 
   return {
     dirs,
-    async render(view, ctx = {}, env = {}) {
-      const page = await load('', view);
+    /** extra: { front, back } folders searched before and after dirs (a theme and the default theme). */
+    async render(view, ctx = {}, env = {}, extra = {}) {
+      const page = await load('', view, extra);
       const content = page.render(ctx, env);
       if (!page.layout) return content;
-      const layout = await load('layouts', page.layout);
+      const layout = await load('layouts', page.layout, extra);
       return layout.render(ctx, { ...env, content });
     },
     clear() { compiled.clear(); },

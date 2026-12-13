@@ -1,0 +1,7 @@
+{
+  "name": "default",
+  "title": "Default",
+  "version": "1.0.0",
+  "kind": ["site", "admin"],
+  "styles": { "site": ["site.css"], "admin": ["admin.css"] }
+}

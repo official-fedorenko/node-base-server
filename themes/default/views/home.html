@@ -1,0 +1,6 @@
+{{layout 'base'}}
+<section class="hero">
+<h1>{{t 'home.title'}}</h1>
+<p class="lead">{{t 'home.intro'}}</p>
+<p>{{#if user}}<a class="button" href="/admin">{{t 'home.admin'}}</a>{{else}}<a class="button" href="/login">{{t 'home.login'}}</a>{{/if}}</p>
+</section>

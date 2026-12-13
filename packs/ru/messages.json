@@ -110,5 +110,14 @@
   "home.title": "Всё работает",
   "home.intro": "Это стандартная главная страница сервера. Замените views/home.html и маршрут в core/app.js на свои.",
   "home.login": "Войти",
-  "home.admin": "Открыть админку"
+  "home.admin": "Открыть админку",
+  "admin.nav.themes": "Темы",
+  "admin.themes.title": "Темы",
+  "admin.themes.intro": "Тема — это внешний вид сайта или админки. Выбор применяется сразу.",
+  "admin.themes.site": "Тема сайта",
+  "admin.themes.admin": "Тема админки",
+  "admin.themes.active": "активна",
+  "admin.themes.use": "Выбрать",
+  "admin.msg.theme_set": "Тема выбрана.",
+  "admin.msg.theme_bad": "Эту тему нельзя выбрать."
 }

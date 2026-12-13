@@ -2,7 +2,7 @@
 // Knows nothing about HTTP objects or the language prefix: server.js and i18n handle those.
 
 const METHODS = ['get', 'post', 'put', 'patch', 'delete'];
-const OPTION_KEYS = new Set(['private', 'roles', 'noindex', 'public', 'bodyLimit', 'lang', 'langs', 'loginLimit']);
+const OPTION_KEYS = new Set(['private', 'roles', 'noindex', 'public', 'bodyLimit', 'lang', 'langs', 'loginLimit', 'area']);
 const PARAM_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 function fail(method, path, msg) {
@@ -18,6 +18,7 @@ export function normalizeOptions(method, path, options = {}) {
   const o = { ...options };
   o.lang ??= true;
   o.loginLimit ??= false;
+  if (o.area !== undefined && o.area !== 'site' && o.area !== 'admin') fail(method, path, 'area: "site" or "admin"');
   o.public ??= false;
   if (typeof o.loginLimit === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,30}$/.test(o.loginLimit)) { /* name of the body field with the login */ } else if (o.loginLimit !== undefined && typeof o.loginLimit !== 'boolean') fail(method, path, 'loginLimit: true, false or the name of the body field with the login');
   for (const flag of ['private', 'noindex', 'public', 'lang']) {

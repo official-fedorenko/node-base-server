@@ -1,0 +1,33 @@
+/* Default theme, site. Colors and sizes are variables: copy the theme and change the block below. */
+:root {
+  --bg: #ffffff; --fg: #1f2328; --muted: #656d76; --line: #d8dee4; --accent: #0b5fff; --accent-fg: #ffffff;
+  --soft: #f6f8fa; --error: #b00020; --ok: #1b5e20; --radius: 8px; --max: 46rem;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0d1117; --fg: #e6edf3; --muted: #8b949e; --line: #30363d; --accent: #4c8dff; --accent-fg: #0d1117; --soft: #161b22; --error: #ff6b81; --ok: #56d364; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.wrap { max-width: var(--max); margin: 0 auto; padding: 1rem 1.25rem; }
+.bar { border-bottom: 1px solid var(--line); background: var(--soft); }
+.bar-in { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-top: .75rem; padding-bottom: .75rem; }
+.brand { font-weight: 650; color: var(--fg); text-decoration: none; }
+.langs a { margin-left: .75rem; color: var(--muted); text-decoration: none; text-transform: uppercase; font-size: .85rem; }
+.langs a[aria-current] { color: var(--fg); font-weight: 650; }
+.foot { color: var(--muted); font-size: .85rem; border-top: 1px solid var(--line); margin-top: 3rem; }
+a { color: var(--accent); }
+h1 { font-size: 1.9rem; line-height: 1.25; margin: 1.5rem 0 .75rem; }
+h2 { font-size: 1.3rem; margin: 2rem 0 .5rem; }
+.hero { padding: 3rem 0 2rem; }
+.lead { font-size: 1.15rem; color: var(--muted); max-width: 36rem; }
+.button, button { display: inline-block; font: inherit; padding: .5rem 1.1rem; border-radius: var(--radius); border: 1px solid var(--accent); background: var(--accent); color: var(--accent-fg); text-decoration: none; cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+form label { display: block; margin: .9rem 0 .25rem; font-weight: 550; }
+input[type=text], input[type=password], input[type=email], input:not([type]) { width: 100%; padding: .55rem .7rem; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); }
+input:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+form button { margin-top: 1rem; }
+table { width: 100%; border-collapse: collapse; margin: 1rem 0; }
+th, td { text-align: left; padding: .5rem .6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 550; font-size: .85rem; }
+.error { color: var(--error); }
+.ok { color: var(--ok); }
