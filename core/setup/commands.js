@@ -12,17 +12,17 @@ import { backupSqlite } from './backup.js';
 import { installFromGithub as installThemeFromGithub, removeTheme, restoreFromLock as restoreThemes, listInstalled as listThemes, ThemeInstallError } from '../themes-install.js';
 import { installBundled, installFromGithub, removePack, restoreFromLock, listInstalled, listBundled, LangPackError } from '../langs.js';
 
-const TEMPLATE_MODULES = new Set(['auth', 'admin']);
+export const TEMPLATE_MODULES = new Set(['auth', 'admin']);
 const YES = new Set(['y', 'yes', 'д', 'да']);
 
-const WARNING = 'WARNING: a module runs third-party code with the same privileges as the server and can read .env and the database.\nInstall only modules you trust.';
+export const WARNING = 'WARNING: a module runs third-party code with the same privileges as the server and can read .env and the database.\nInstall only modules you trust.';
 
 export class CommandError extends Error {}
 
 /** Command context: config, db, out, prompt, flags, coreVersion, deps (git and npm, replaced in tests). */
 const depsOf = (ctx) => ({ git: ctx.deps?.git ?? realGit, npm: ctx.deps?.npm ?? realNpm });
 
-async function confirm(ctx, question) {
+export async function confirm(ctx, question) {
   if (ctx.flags.yes) return true;
   const answer = await ctx.prompt(`${question} (yes/no)`, { def: 'no' });
   if (answer === null) throw new CommandError('Confirmation required: run the command in a terminal or add the --yes flag');
@@ -30,7 +30,7 @@ async function confirm(ctx, question) {
 }
 
 /** rename with a few retries: on Windows EPERM, EBUSY and EACCES are often transient (a scanner or an editor holds the file). */
-async function renameRetry(from, to, tries = 5) {
+export async function renameRetry(from, to, tries = 5) {
   for (let i = 1; ; i++) {
     try { return await rename(from, to); } catch (err) {
       if (i >= tries || !['EPERM', 'EBUSY', 'EACCES'].includes(err.code)) throw err;
@@ -38,13 +38,13 @@ async function renameRetry(from, to, tries = 5) {
     }
   }
 }
-const tmpName =(prefix) => `.${prefix}-${randomBytes(6).toString('hex')}`; // the module loader skips folders starting with a dot
+export const tmpName = (prefix) => `.${prefix}-${randomBytes(6).toString('hex')}`; // the module loader skips folders starting with a dot
 
 /**
  * Removes download and failed-swap leftovers (.tmp-*, .bad-*) of crashed runs, older than an hour. ".old-*" is never
  * swept: after a failed restore it may be the only copy of a module (the error message names it).
  */
-async function sweepStale(dir) {
+export async function sweepStale(dir) {
   let names;
   try { names = await readdir(dir); } catch { return; }
   for (const n of names) {
@@ -76,10 +76,11 @@ async function fetchModule(ctx, tmpRoot, url, by) {
 }
 
 /** Compatibility problems of a new module or a new version. installed: Map(name -> manifest) without the module itself. */
-function compatibilityProblems(manifest, { coreVersion, installed, config, enabled }) {
+export function compatibilityProblems(manifest, { coreVersion, installed, config, enabled, skipModules = false }) {
   const problems = [];
   if (!satisfies(coreVersion, manifest.core)) problems.push(`requires core ${manifest.core}, but the core version is ${coreVersion}`);
-  for (const [dep, range] of Object.entries(manifest.requires)) {
+  // skipModules: restoring from a lock on a clean clone; the other modules may not be back yet, and the set was valid when it was locked.
+  for (const [dep, range] of skipModules ? [] : Object.entries(manifest.requires)) {
     const m = installed.get(dep);
     if (!m) problems.push(`requires module "${dep}" ${range}, which is not installed`);
     else if (!satisfies(m.version, range)) problems.push(`requires "${dep}" ${range}, installed ${m.version}`);
@@ -87,21 +88,21 @@ function compatibilityProblems(manifest, { coreVersion, installed, config, enabl
   }
   if (manifest.db.includes('pg') && !manifest.db.includes('sqlite') && !config.pgUrl) problems.push('Postgres is required (PG_URL is not set)');
   // Already installed modules may depend on the new one.
-  for (const m of installed.values()) {
+  for (const m of skipModules ? [] : installed.values()) {
     const need = m.requires[manifest.name];
     if (need && !satisfies(manifest.version, need)) problems.push(`"${m.name}" requires "${manifest.name}" ${need}, but the version is ${manifest.version}`);
   }
   return problems;
 }
 
-async function state(ctx) {
+export async function state(ctx) {
   const { manifests } = await readManifests(ctx.config.dirs.modules);
   const enabled = await readEnabledFlags(ctx.db.sqlite);
   return { installed: new Map([...manifests].map(([n, v]) => [n, v.manifest])), enabled };
 }
 
 /** Module npm packages: package.json comes only from module.json (the repository one is overwritten), install, exact versions. */
-async function installNpm(ctx, dir, manifest, exact) {
+export async function installNpm(ctx, dir, manifest, exact) {
   const names = Object.keys(manifest.npm);
   if (!names.length) { await rm(join(dir, 'package.json'), { force: true }); return {}; }
   const dependencies = exact ?? manifest.npm;
@@ -116,7 +117,7 @@ async function installNpm(ctx, dir, manifest, exact) {
   return versions;
 }
 
-async function applyMigrations(ctx, dir, manifest) {
+export async function applyMigrations(ctx, dir, manifest) {
   const applied = [];
   if (manifest.db.includes('sqlite')) applied.push(...await runMigrations(ctx.db.sqlite, { module: manifest.name, dir: join(dir, 'migrations', 'sqlite') }));
   if (manifest.db.includes('pg') && ctx.db.pg) applied.push(...await runMigrations(ctx.db.pg, { module: manifest.name, dir: join(dir, 'migrations', 'pg') }));
@@ -124,7 +125,7 @@ async function applyMigrations(ctx, dir, manifest) {
 }
 
 // Migrations applied by the time of the failure (including those before the failed one) are read from the versions table.
-async function failMessage(ctx, err, name) {
+export async function failMessage(ctx, err, name) {
   let applied = [];
   try { applied = (await ctx.db.sqlite.all('SELECT name FROM schema_migrations WHERE module = ? ORDER BY version', [name])).map((r) => r.name); } catch { /* the table may not exist */ }
   return `${err.message}${applied.length ? `\nModule migrations were applied (the tables remain in the database): ${applied.join(', ')}` : ''}`;
@@ -199,7 +200,11 @@ export async function cmdInstall(ctx) {
   await sweepStale(modulesDir);
   let installedCount = 0;
   const todo = [];
-  for (const name of names) if (!(await exists(join(modulesDir, name)))) todo.push(name);
+  const pkgTodo = []; // modules installed from signed packages: restored from data/packages/
+  for (const name of names) {
+    if (await exists(join(modulesDir, name))) continue;
+    (lock.modules[name].type === 'package' ? pkgTodo : todo).push(name);
+  }
   if (todo.length) {
     out(WARNING);
     out('Will be installed from modules.lock:');
@@ -225,6 +230,11 @@ export async function cmdInstall(ctx) {
     } finally {
       await removeTree(tmp);
     }
+  }
+  // Package modules come after the git ones: a package may require a module that was just restored from git.
+  if (pkgTodo.length) {
+    const { restorePackages } = await import('./pkg-install.js'); // loaded here: pkg-install imports this file
+    installedCount += await restorePackages(ctx, pkgTodo, lock);
   }
   // The modules table: all found modules (the server applies migrations at startup).
   const { installed } = await state(ctx);
@@ -338,6 +348,7 @@ export async function cmdUpdate(ctx, args) {
   let code = 0;
   for (const name of names) {
     const e = lock.modules[name];
+    if (e?.type === 'package') { out(`"${name}" ${e.version} was installed from a package: install a newer package with "node setup.js pkg install <file>".`); continue; }
     if (!e) throw new CommandError(TEMPLATE_MODULES.has(name) ? `"${name}" is part of the template and is updated together with the core, not by the update command` : `Module "${name}" was not installed with the add command`);
     const git = depsOf(ctx).git;
     let newTag = null;
@@ -446,7 +457,7 @@ export async function cmdList(ctx) {
   for (const name of names) {
     const m = installed.get(name);
     const e = lock.modules[name];
-    const source = e ? `${e.url}${e.tag ? `@${e.tag}` : ' (HEAD)'}` : TEMPLATE_MODULES.has(name) ? 'template' : 'project module';
+    const source = e?.type === 'package' ? `package (signed by ${e.signer})` : e ? `${e.url}${e.tag ? `@${e.tag}` : ' (HEAD)'}` : TEMPLATE_MODULES.has(name) ? 'template' : 'project module';
     const status = !m ? 'MISSING (run install)' : enabled.get(name) === false ? 'disabled' : 'enabled';
     out(`${name.padEnd(14)} ${(m?.version ?? e?.version ?? '?').padEnd(8)} ${status.padEnd(10)} ${source}`);
   }

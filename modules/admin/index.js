@@ -2,10 +2,11 @@
 // Available to the admin role only. All changes go through POST (the core checks CSRF) and are written to the log.
 import { registerLanguages } from './languages.js';
 import { registerThemes } from './themes.js';
+import { registerUpdates } from './updates.js';
 
 const PAGE = 50;
-const MESSAGES = new Set(['ok', 'self', 'last_admin', 'not_found', 'bad_role', 'protected', 'module_dep', 'lang_installed', 'lang_removed', 'lang_bad_source', 'lang_failed', 'lang_busy', 'theme_set', 'theme_bad', 'theme_installed', 'theme_removed', 'theme_bad_source', 'theme_failed', 'theme_busy']);
-const OK_MESSAGES = new Set(['ok', 'lang_installed', 'lang_removed', 'theme_set', 'theme_installed', 'theme_removed']);
+const MESSAGES = new Set(['ok', 'self', 'last_admin', 'not_found', 'bad_role', 'protected', 'module_dep', 'lang_installed', 'lang_removed', 'lang_bad_source', 'lang_failed', 'lang_busy', 'theme_set', 'theme_bad', 'theme_installed', 'theme_removed', 'theme_bad_source', 'theme_failed', 'theme_busy', 'update_installed', 'update_same', 'update_failed', 'update_busy', 'update_bad_token', 'update_restarting', 'update_no_restart']);
+const OK_MESSAGES = new Set(['ok', 'lang_installed', 'lang_removed', 'theme_set', 'theme_installed', 'theme_removed', 'update_installed', 'update_same', 'update_restarting']);
 const NAME_RE = /^[a-z][a-z0-9-]*$/;
 const fmt = (ms) => (ms ? new Date(ms).toISOString().slice(0, 16).replace('T', ' ') : '');
 const pageNumber = (q) => { const n = Number(q); return Number.isSafeInteger(n) && n >= 1 && n <= 100000 ? n : 1; };
@@ -56,6 +57,7 @@ export default async function register(app) {
 
   registerLanguages(app, { render, back, opts });
   registerThemes(app, { render, back, opts });
+  registerUpdates(app, { render, back, opts });
 
   router.get('/admin', async (req, res) => {
     const page = pageNumber(req.query.page);

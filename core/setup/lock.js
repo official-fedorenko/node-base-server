@@ -14,6 +14,15 @@ function checkEntry(name, e) {
   const bad = (why) => { throw new Error(`modules.lock: entry "${name}": ${why}`); };
   if (!NAME_RE.test(name)) bad('invalid name');
   if (e === null || typeof e !== 'object' || Array.isArray(e)) bad('an object was expected');
+  if (e.type === 'package') { // installed from a signed package (see core/pkg.js): no repository
+    if (typeof e.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(e.version)) bad('version: X.Y.Z');
+    if (typeof e.signer !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(e.signer)) bad('signer: a key id');
+    if (typeof e.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(e.sha256)) bad('sha256: 64 hexadecimal characters');
+    const pnpm = e.npm ?? {};
+    if (pnpm === null || typeof pnpm !== 'object' || Array.isArray(pnpm)) bad('npm: an object "package: version"');
+    for (const [pkg, v] of Object.entries(pnpm)) if (typeof v !== 'string' || !/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/.test(v)) bad(`npm.${pkg}: an exact version is required`);
+    return;
+  }
   if (typeof e.url !== 'string' || !URL_RE.test(e.url)) bad('url must be https://github.com/owner/repository');
   if (e.tag !== null && !(typeof e.tag === 'string' && TAG_RE.test(e.tag))) bad('tag: a string or null');
   if (typeof e.sha !== 'string' || !SHA_RE.test(e.sha)) bad('sha: 40 hexadecimal characters');
@@ -42,7 +51,10 @@ export async function writeLock(root, lock) {
   for (const name of Object.keys(lock.modules).sort()) {
     const e = lock.modules[name];
     checkEntry(name, e);
-    modules[name] = { url: e.url, tag: e.tag, sha: e.sha, version: e.version, npm: Object.fromEntries(Object.entries(e.npm ?? {}).sort(([a], [b]) => (a < b ? -1 : 1))) };
+    const npm = Object.fromEntries(Object.entries(e.npm ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)));
+    modules[name] = e.type === 'package'
+      ? { type: 'package', version: e.version, signer: e.signer, sha256: e.sha256, npm }
+      : { url: e.url, tag: e.tag, sha: e.sha, version: e.version, npm };
   }
   const file = join(root, LOCK_FILE);
   const tmp = `${file}.tmp-${process.pid}`;

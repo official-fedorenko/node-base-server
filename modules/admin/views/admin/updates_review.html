@@ -1,0 +1,29 @@
+{{layout 'admin'}}
+<h1>{{t 'admin.updates_review.title'}}</h1>
+<table>
+<tr><th>{{t 'admin.col.module'}}</th><td>{{name}}</td></tr>
+<tr><th>{{t 'admin.col.version'}}</th><td>{{version}}</td></tr>
+{{#if current}}<tr><th>{{t 'admin.updates.current'}}</th><td>{{current}}</td></tr>{{/if}}
+<tr><th>{{t 'admin.col.signer'}}</th><td>{{signer}}</td></tr>
+<tr><th>{{t 'admin.updates.created'}}</th><td>{{created}}</td></tr>
+<tr><th>{{t 'admin.updates.files'}}</th><td>{{files}}</td></tr>
+<tr><th>SHA-256</th><td><code>{{hash}}…</code></td></tr>
+</table>
+
+{{#if problems}}
+<h2>{{t 'admin.updates.problems'}}</h2>
+<ul>{{#each problems}}<li>{{this}}</li>{{/each}}</ul>
+{{/if}}
+{{#if isSame}}<p>{{t 'admin.updates.same'}}</p>{{/if}}
+
+{{#if canInstall}}
+<p>{{t 'admin.updates.warning'}}</p>
+<form method="post" action="/admin/updates/install" style="display:inline">
+<input type="hidden" name="token" value="{{token}}">
+<button type="submit">{{#if isUpgrade}}{{t 'admin.updates.do_upgrade'}}{{else}}{{t 'admin.updates.do_install'}}{{/if}}</button>
+</form>
+{{/if}}
+<form method="post" action="/admin/updates/cancel" style="display:inline">
+<input type="hidden" name="token" value="{{token}}">
+<button type="submit">{{t 'admin.updates.cancel'}}</button>
+</form>

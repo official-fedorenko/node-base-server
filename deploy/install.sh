@@ -338,6 +338,7 @@ Restart=always
 RestartSec=3
 TimeoutStopSec=20
 Environment=NODE_ENV=production
+Environment=SUPERVISED=1
 ${BIND:+Environment=HOST=$BIND}
 NoNewPrivileges=true
 PrivateTmp=true

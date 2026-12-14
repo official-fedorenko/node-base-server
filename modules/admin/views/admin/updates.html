@@ -1,0 +1,59 @@
+{{layout 'admin'}}
+<h1>{{t 'admin.updates.title'}}</h1>
+<p>{{t 'admin.updates.intro'}}</p>
+
+{{#if restartPending}}
+<div class="card">
+<p>{{t 'admin.updates.restart_needed'}}</p>
+{{#if canRestart}}
+<form method="post" action="/admin/updates/restart"><button type="submit">{{t 'admin.updates.restart'}}</button></form>
+{{else}}
+<p>{{t 'admin.updates.restart_manual'}}</p>
+{{/if}}
+</div>
+{{/if}}
+
+<h2>{{t 'admin.updates.upload'}}</h2>
+<p>{{t 'admin.updates.hint'}} ({{maxMb}} MB)</p>
+<form id="upload" method="post" action="/admin/updates/upload" data-uploading="{{t 'admin.updates.uploading'}}" data-failed="{{t 'admin.msg.update_read'}}">
+<p><input type="file" id="pkg" accept=".nbspkg" required> <button type="submit">{{t 'admin.updates.check'}}</button></p>
+<p id="upmsg" role="status"></p>
+</form>
+<script>
+(function () {
+  var f = document.getElementById('upload');
+  if (!f || !window.fetch) return;
+  f.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var file = document.getElementById('pkg').files[0];
+    var msg = document.getElementById('upmsg');
+    if (!file) return;
+    msg.textContent = f.getAttribute('data-uploading');
+    fetch(f.getAttribute('action'), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file, credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) { if (d.ok) { location.href = d.next; } else { msg.textContent = d.error; } })
+      .catch(function () { msg.textContent = f.getAttribute('data-failed'); });
+  });
+})();
+</script>
+
+<h2>{{t 'admin.updates.installed'}}</h2>
+{{#if hasInstalled}}
+<table>
+<tr><th>{{t 'admin.col.module'}}</th><th>{{t 'admin.col.version'}}</th><th>{{t 'admin.col.signer'}}</th></tr>
+{{#each installed}}
+<tr><td>{{name}}</td><td>{{version}}</td><td>{{signer}}</td></tr>
+{{/each}}
+</table>
+{{else}}
+<p>{{t 'admin.updates.none'}}</p>
+{{/if}}
+
+<h2>{{t 'admin.updates.keys'}}</h2>
+{{#if trustProblem}}<p>{{trustProblem}}</p>{{/if}}
+{{#if hasKeys}}
+<p>{{#each keys}}<code>{{id}}</code> {{/each}}</p>
+{{else}}
+<p>{{t 'admin.updates.nokeys'}}</p>
+{{/if}}
+<p>{{t 'admin.updates.keys_hint'}}</p>

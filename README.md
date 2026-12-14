@@ -83,9 +83,25 @@ node setup.js theme list | install <GitHub address> | remove <name>   # themes, 
 node setup.js passwd <login>   # a command of the auth module, delegated to it
 ```
 
-A module runs code with the server's privileges, so a confirmation is requested before installing and updating (or use the `--yes` flag). The module version is pinned in `modules.lock` (tag and commit SHA). Only `https://github.com/...` addresses are supported, not private repositories. npm package install scripts are not run (`--ignore-scripts`). Installing modules through the web admin is intentionally not provided.
+A module runs code with the server's privileges, so a confirmation is requested before installing and updating (or use the `--yes` flag). The module version is pinned in `modules.lock` (tag and commit SHA). Only `https://github.com/...` addresses are supported, not private repositories. npm package install scripts are not run (`--ignore-scripts`). Modules cannot be installed from a git address in the web admin; the one way to install code from the admin is a signed package (below).
 
 `remove` keeps the module's tables and data; `--purge`, after a separate confirmation, deletes the `data/<name>` folder and the `<name>.*` settings, and only lists the tables (drop them manually after making a backup). The core, `auth` and `admin` are not updated by the `update` command: in project copies the core is updated manually (compare with the template).
+
+### Signed packages (.nbspkg)
+
+A module can also be shipped as one signed file, without git and without the network (private modules, per-client changes, offline servers). The vendor makes an Ed25519 key once and builds packages; a server installs only packages signed by a key listed in `trust.json`.
+
+```
+node setup.js pkg keygen acme --out acme.key                           # vendor, once; keep acme.key secret
+node setup.js pkg build modules/reports --key acme.key --signer acme   # makes reports-1.2.0.nbspkg
+node setup.js pkg trust add acme PUBLIC_KEY                            # on each server, with a key you got from the vendor
+node setup.js pkg verify reports-1.2.0.nbspkg
+node setup.js pkg install reports-1.2.0.nbspkg                         # install or upgrade (database backup first, rollback on failure)
+```
+
+The same can be done in the admin panel, **Updates**: upload the file, review what it is and who signed it, confirm. New code starts after a restart (a button appears when the server runs under systemd, as set up by `deploy/install.sh`). Keys can only be added on the server, never from the web. A package is checked before anything is written: signature, file list and SHA-256 of every file, safe paths, size limits, `module.json`. Installed packages are kept in `data/packages/` (the installed version and two older ones), so `install` can restore them on a clean clone and an older version can be put back with `--force`. A module package may use npm packages (they are installed from the registry on the target, which needs a network), but the template's own modules have none.
+
+Notes: only one installation runs at a time (CLI and admin share a lock file in `data/`); `data/packages/` is not in git, so back it up together with `data/` if you rely on restoring packages on a clean clone; the restart button needs `SUPERVISED=1` in the service environment (set by `deploy/install.sh`; add it by hand to servers installed earlier); behind nginx a long install may need `proxy_read_timeout 300;`.
 
 ## Modules
 

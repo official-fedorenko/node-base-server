@@ -11,12 +11,16 @@ import { runWizard } from './wizard.js';
 import { runModuleSetups, runModuleCommand, hasModuleCommand } from './modules.js';
 import { outLog } from '../fsutil.js';
 import { coreRelease } from '../semver.js';
-import { COMMANDS, CommandError, installRootDeps } from './commands.js';
+import { COMMANDS as BASE_COMMANDS, CommandError, installRootDeps } from './commands.js';
+import { cmdPkg } from './pkg-install.js';
+import { acquireInstallLock } from './install-lock.js';
 import { installBundled, installedCodes, listBundled } from '../langs.js';
 import { readFile } from 'node:fs/promises';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const COMMANDS = { ...BASE_COMMANDS, pkg: cmdPkg }; // pkg lives in its own file, which imports commands.js
 const PLANNED = Object.keys(COMMANDS);
+const LOCKED = new Set(['add', 'update', 'remove', 'install']);
 
 const HELP = `Usage: node setup.js [command] [flags]
 
@@ -38,7 +42,9 @@ Module and backup commands:
   list                   list modules and their state
   backup                 copy SQLite to data/backup/ (the last BACKUP_KEEP are kept)
   lang list | install <code or GitHub address> | remove <code>   language packs (data only; active after a restart)
-  theme list | install <GitHub address> | remove <name>          themes (templates and styles only; selected in the admin)`;
+  theme list | install <GitHub address> | remove <name>          themes (templates and styles only; selected in the admin)
+  pkg keygen | build | verify | install | list | trust            signed module packages (run "pkg" for details)
+Package flags: --key <private key file>, --signer <key id>, --out <file>, --force`;
 
 const OPTIONS = {
   port: { type: 'string' },
@@ -48,6 +54,10 @@ const OPTIONS = {
   'trust-proxy': { type: 'string' },
   'pg-url': { type: 'string' },
   'node-env': { type: 'string' },
+  key: { type: 'string' },
+  signer: { type: 'string' },
+  out: { type: 'string' },
+  force: { type: 'boolean' },
   yes: { type: 'boolean', short: 'y' },
   purge: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
@@ -117,12 +127,17 @@ export async function main(argv, { root = ROOT, env = process.env, stdin = proce
       if (command === 'install') await installRootDeps({ config, out, deps });
       db = await openDatabases(config, { ...outLog(out), info() {} }, { pgModule: deps?.pgModule });
       const coreVersion = coreRelease(JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).version);
+      let release = null;
       try {
+        // Commands that change modules/, modules.lock or the module tables run one at a time (with the admin installs too).
+        if (LOCKED.has(command) || (command === 'pkg' && positionals[1] === 'install')) release = await acquireInstallLock(config);
         return await COMMANDS[command]({ config, db, out, prompt, flags, coreVersion, deps }, positionals.slice(1));
       } catch (err) {
         if (!(err instanceof CommandError)) throw err;
         out(err.message);
         return 1;
+      } finally {
+        await release?.();
       }
     }
     const result = await runWizard({ root, flags, env, ask, out });
