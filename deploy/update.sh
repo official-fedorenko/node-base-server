@@ -53,6 +53,11 @@ fi
 
 say "Restoring modules, themes and language packs from the lock files"
 (cd "$APP_DIR" && "$NODE" setup.js install)
+# Shipped (bundled) language packs are copies in data/langs: refresh them, the new code may bring new strings.
+BUNDLED_LANGS=$(cd "$APP_DIR" && "$NODE" -e 'try{const l=JSON.parse(require("fs").readFileSync("langs.lock","utf8")).languages||{};console.log(Object.keys(l).filter(c=>l[c].type==="bundled").join(" "))}catch{}')
+for code in $BUNDLED_LANGS; do
+  (cd "$APP_DIR" && "$NODE" setup.js lang install "$code") || echo "Warning: language pack $code was not refreshed"
+done
 if [ "$UPDATE_MODULES" = 1 ]; then
   say "Updating modules"
   (cd "$APP_DIR" && "$NODE" setup.js update --yes)
