@@ -122,6 +122,7 @@ ask NBS_DEFAULT_LANG "Default language" "${SAVED_DEFAULT_LANG:-${LANGS_LIST%%,*}
 ask NBS_ADMIN_LOGIN "Admin login" "${SAVED_ADMIN_LOGIN:-admin}"
 ADMIN_LOGIN=$NBS_ADMIN_LOGIN
 ask NBS_MODULES "Modules to install (names: pages files scheduler ws, or https://github.com/... addresses; empty: none)" "$SAVED_MODULES"
+case "${NBS_MODULES:-}" in none|None|NONE|no|-) NBS_MODULES= ;; esac   # "none" typed as an answer means no modules
 read -r -a MODULES <<< "${NBS_MODULES:-}"
 
 SERVICE=${NBS_SERVICE:-${SAVED_SERVICE:-${DOMAIN//./-}}}
