@@ -24,3 +24,6 @@ modules/*
 # Installed themes are third-party and not part of the repository (list and commits are in themes.lock).
 themes/*
 !themes/default/
+
+# Written by deploy/install.sh on a server
+/.deploy

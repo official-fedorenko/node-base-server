@@ -40,6 +40,21 @@ ADMIN_LOGIN=admin ADMIN_PASSWORD=... node setup.js --yes
 
 Development: `npm run dev` (restarts when `.js` files change; editing JSON dictionaries and templates does not trigger a restart: in development templates are re-read from disk, while dictionaries need a manual restart). Tests: `npm test`.
 
+## Deploying to a VPS
+
+On a Debian or Ubuntu server with systemd, one command does the whole installation:
+
+```bash
+git clone https://github.com/<owner>/node-base-server.git /var/www/mysite
+sudo bash /var/www/mysite/deploy/install.sh
+```
+
+It asks for the domain, languages, admin login and password (empty password: one is generated and shown once) and the modules to install. Then it checks or installs Node 24, runs `setup.js`, creates a system user and a systemd service (listening on 127.0.0.1 only), writes an nginx site for that one domain, gets a Let's Encrypt certificate and checks `/health`. Other sites on the server are never touched: if nginx already serves the domain, the script stops unless you allow replacing that configuration (a copy is kept in `/root`). Running it again is safe.
+
+- `sudo bash deploy/update.sh [--modules]`: database backup, `git pull`, restart, health check; if the new version does not start, the code is rolled back.
+- `sudo bash deploy/uninstall.sh [--purge]`: removes the service and the nginx site; data and the user stay unless `--purge`.
+- No questions (scripts, CI): set `NBS_DOMAIN`, `NBS_LANGS`, `ADMIN_PASSWORD` and so on (see `deploy/install.sh --help`) and pass `--yes`. `--dry-run` prints what would change without changing anything.
+
 ## Settings (.env)
 
 | Key | Purpose |
